@@ -331,7 +331,13 @@ export async function runConvert({ values, positionals = [] }, { auto = false, h
  */
 export async function pdfStyleFor(abs, style, { home } = {}) {
   const homeOpt = home ? { home } : {};
-  const content = await fs.readFile(abs, 'utf-8').catch(() => '');
+  let content;
+  try {
+    content = await fs.readFile(abs, 'utf-8');
+  } catch (e) {
+    // never remember anything for a file that cannot be read (the PDF fails anyway)
+    return { ok: false, code: 'READ_FAILED', error: `cannot read: ${abs} (${e.code || e.message})`, extra: {} };
+  }
   const nameOf = (p) => p.name || (p.css ? path.basename(p.css, '.css') : 'default');
   let picked;
   const extra = {};

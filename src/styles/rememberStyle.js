@@ -16,6 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { isMarp } from '../rendering/markdown.js';
 import { atomicWrite } from '../utils/atomicWrite.js';
 import { withLock } from '../concurrency/pathLock.js';
 import { projectRoot, resolveAutoStyle } from './autoStyle.js';
@@ -147,5 +148,6 @@ export async function forgetStyle(mdPath, opts = {}) {
 export async function rememberAndResolve(mdPath, content, chosen, opts = {}) {
   await rememberStyle(mdPath, chosen, opts.home ? { home: opts.home } : {});
   const picked = resolveAutoStyle(mdPath, content, opts);
-  return { picked, effective: !picked.error && picked.source === 'remembered' };
+  // a Marp deck wears its own theme on screen and in the PDF
+  return { picked, effective: !picked.error && picked.source === 'remembered' && !isMarp(content) };
 }

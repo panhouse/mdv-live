@@ -296,6 +296,35 @@ async function styleFolder(dir, style, unset, { homeOpt, autoOpts, find, dirs, h
 }
 
 const PRESET_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const LOCK_WAIT_MS = 10000;
+const LOCK_STALE_MS = 30000;
+
+/**
+ * Run `fn` holding `lockFile` (O_EXCL) — the catalog's read-change-write
+ * across PROCESSES (withLock only covers this one): two `mdv styles new`
+ * at once must not drop each other's entry. A lock older than
+ * LOCK_STALE_MS (a killed process) is taken over.
+ */
+async function withFileLock(lockFile, waitMs, fn) {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      await (await fs.promises.open(lockFile, 'wx')).close();
+      break;
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+      const st = await fs.promises.stat(lockFile).catch(() => null);
+      if (st && Date.now() - st.mtimeMs > LOCK_STALE_MS) await fs.promises.unlink(lockFile).catch(() => {});
+      else if (Date.now() > deadline) throw new StyleError('STYLE_FAILED', `${lockFile} is held by another process (nothing was added to styles.json)`);
+      else await new Promise((r) => setTimeout(r, 20));
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    await fs.promises.unlink(lockFile).catch(() => {});
+  }
+}
 
 /** Create `file` with `text` only if it does not exist yet (temp + link: never half-written, never replaced). */
 async function writeNew(file, text) {
@@ -315,7 +344,7 @@ async function writeNew(file, text) {
  * `mdv styles new <name> --from <style>`: copy a preset to edit.
  * @returns {Promise<{ok: true, name: string, css: string, pdfOptions: string|null, label: string|null, for: string, from: string, dir: string}>}
  */
-export async function createPreset({ name, from, label, forText }, { env = process.env, home = os.homedir() } = {}) {
+export async function createPreset({ name, from, label, forText }, { env = process.env, home = os.homedir(), lockWaitMs = LOCK_WAIT_MS } = {}) {
   if (!PRESET_NAME.test(name) || name === 'default') {
     throw new StyleError('BAD_NAME', `a style name is letters, digits, - and _ (and not "default"): ${name}`);
   }
@@ -339,6 +368,10 @@ export async function createPreset({ name, from, label, forText }, { env = proce
     if (fs.existsSync(f)) throw new StyleError('STYLE_EXISTS', `already exists (not overwritten): ${f}`);
   }
   const readCatalog = () => {
+    // a link (even a dangling one) is not ours to replace
+    let link;
+    try { link = fs.lstatSync(catalogFile).isSymbolicLink(); } catch { link = false; }
+    if (link) throw new StyleError('CATALOG_INVALID', `a symbolic link (nothing was written): ${catalogFile}`);
     let text;
     try {
       text = fs.readFileSync(catalogFile, 'utf-8');
@@ -363,29 +396,26 @@ export async function createPreset({ name, from, label, forText }, { env = proce
   if (source.pdfOptions) pdfText = fs.readFileSync(source.pdfOptions, 'utf-8');
   else if (pairedPdfOptions(dir, name)) pdfText = '{}\n';
 
-  if (pdfText !== null) await writeNew(pdf, pdfText);
-  try {
-    await writeNew(css, cssText);
-  } catch (err) {
-    if (pdfText !== null) await fs.promises.unlink(pdf).catch(() => {});
-    throw err;
-  }
   const forLine = forText || `copy of ${source.name}`;
   const entry = { for: forLine };
   if (label) entry.label = label;
-  await withLock(catalogFile, async () => {
-    // another `mdv styles new` process may replace styles.json at the same
-    // moment (last rename wins): re-read until our entry is in it.
-    for (let tries = 0; tries < 20; tries++) {
-      const catalog = readCatalog();
-      if (JSON.stringify(catalog[name]) === JSON.stringify(entry)) return;
-      catalog[name] = entry;
-      const stat = fs.existsSync(catalogFile) ? fs.statSync(catalogFile) : null;
-      await atomicWrite(catalogFile, JSON.stringify(catalog, null, 2) + '\n', stat);
-      await new Promise((r) => setTimeout(r, 5 + Math.floor(Math.random() * 20)));
+  // the whole write under one lock (this process + other processes), so
+  // two `styles new` never drop each other's styles.json entry, and a
+  // lock we cannot get writes nothing
+  await withLock(catalogFile, () => withFileLock(`${catalogFile}.lock`, lockWaitMs, async () => {
+    const catalog = readCatalog();
+    if (Object.hasOwn(catalog, name)) throw new StyleError('STYLE_EXISTS', `${catalogFile} already has ${name} (not overwritten)`);
+    if (pdfText !== null) await writeNew(pdf, pdfText);
+    try {
+      await writeNew(css, cssText);
+    } catch (err) {
+      if (pdfText !== null) await fs.promises.unlink(pdf).catch(() => {});
+      throw err;
     }
-    throw new StyleError('STYLE_FAILED', `${catalogFile} kept changing; ${name} may be missing from it`);
-  });
+    catalog[name] = entry;
+    const stat = fs.existsSync(catalogFile) ? fs.statSync(catalogFile) : null;
+    await atomicWrite(catalogFile, JSON.stringify(catalog, null, 2) + '\n', stat);
+  }));
   const made = findPreset(name, presetDirs({ env, home }));
   return {
     ok: true,
@@ -419,7 +449,7 @@ export async function runStyles({ values, positionals = [] }, deps = {}) {
   const env = deps.env || process.env;
   const home = deps.home || os.homedir();
   try {
-    const made = await createPreset({ name: positionals[1], from: values.from, label: values.label, forText: values.for }, { env, home });
+    const made = await createPreset({ name: positionals[1], from: values.from, label: values.label, forText: values.for }, { env, home, ...(deps.lockWaitMs ? { lockWaitMs: deps.lockWaitMs } : {}) });
     if (values.json) write(JSON.stringify(made) + '\n');
     else write(`CREATED ${made.name} css=${made.css}${made.pdfOptions ? ` pdfOptions=${made.pdfOptions}` : ''}\n`);
     return 0;

@@ -365,6 +365,12 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
     // 0.6.28: then the ONE rule answers (front matter > remembered >
     // mdv.config.json) — a front matter css: still wins on screen, so the
     // answer says so (effective:false) instead of "option".
+    // 0.6.28: a linked .md inside the served folder is shown — and its
+    // style kept — under the path as given: that is the path the screen
+    // asks GET /api/doc-style with, and the one `mdv style` / `mdv pdf`
+    // use. A link out of the served folder falls back to the real file.
+    const given = path.resolve(positionals[0]).normalize('NFC');
+    const docPath = given !== file && isInside(server.root, given) ? given : file;
     const autoOpts = {
       serverRoot: server.root,
       ...(deps.findPreset ? { findPreset: deps.findPreset } : {}),
@@ -372,11 +378,11 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
     };
     let style;
     let effective = null;
-    if (chosen) ({ picked: style, effective } = await rememberAndResolve(file, content, chosen, autoOpts));
-    else style = resolveAutoStyle(file, content, autoOpts);
+    if (chosen) ({ picked: style, effective } = await rememberAndResolve(docPath, content, chosen, autoOpts));
+    else style = resolveAutoStyle(docPath, content, autoOpts);
     if (style.error) throw new ShowError('STYLE_NOT_FOUND', style.error);
 
-    const relPath = path.relative(server.root, file).split(path.sep).join('/');
+    const relPath = path.relative(server.root, docPath).split(path.sep).join('/');
     const url = buildUrl(server.port, relPath, heading && heading.text);
     const result = {
       ok: true,

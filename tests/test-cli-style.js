@@ -341,7 +341,7 @@ describe('mdv style / mdv styles new', () => {
       }
       assert.strictEqual(await exists(path.join(presets, 'blue.css')), false);
     }
-    const names = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'];
+    const names = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8'];
     const env = { ...process.env, HOME: dir, MDV_STYLES_DIR: presets, NODE_OPTIONS: '--max-old-space-size=512' };
     const codes = await Promise.all(names.map((n) => new Promise((resolve) => {
       execFile(process.execPath, [BIN, 'styles', 'new', n, '--from', 'report', '--json'], { env }, (err) => resolve(err ? err.code : 0));
@@ -349,6 +349,16 @@ describe('mdv style / mdv styles new', () => {
     assert.deepStrictEqual(codes, names.map(() => 0));
     const catalog = await readJson(path.join(presets, 'styles.json'));
     for (const n of [...names, 'report']) assert.ok(catalog[n], `${n} kept in styles.json`);
+
+    // another process holding the lock: wait, then give up without writing anything
+    await fs.writeFile(path.join(presets, 'styles.json.lock'), '');
+    const lines = [];
+    const code = await runStyles({ values: { json: true, from: 'report' }, positionals: ['new', 'held'] }, { write: (l) => lines.push(l), home: dir, env: { MDV_STYLES_DIR: presets }, lockWaitMs: 100 });
+    assert.strictEqual(code, 1);
+    assert.strictEqual(JSON.parse(lines[0]).code, 'STYLE_FAILED');
+    assert.strictEqual(await exists(path.join(presets, 'held.css')), false);
+    assert.strictEqual((await readJson(path.join(presets, 'styles.json'))).held, undefined);
+    assert.strictEqual(await exists(path.join(presets, 'styles.json.lock')), true, 'another process\'s lock is left alone');
   });
 
   it('one order everywhere: with a front matter css:, `mdv show --style` and `mdv pdf --style` say front-matter / effective:false and the PDF uses the front matter CSS', async () => {
@@ -381,6 +391,46 @@ describe('mdv style / mdv styles new', () => {
       discoverServers: async () => [{ port: 9001, root: project, version: '9.9.9', features: ['show-reply'] }],
     });
     assert.deepStrictEqual([JSON.parse(lines2[0]).styleReason, JSON.parse(lines2[0]).effective], ['option', true]);
+  });
+
+  it('review 2: `mdv show` keeps and shows a linked .md under the path given (same as style / pdf); a Marp deck is never effective', async () => {
+    await fs.symlink(md('a.md'), md('alias.md'));
+    const show = async (file, style) => {
+      const lines = [];
+      await runShow({ values: { json: true, style }, positionals: [file] }, {
+        write: (l) => lines.push(l), home: dir,
+        discoverServers: async () => [{ port: 9001, root: project, version: '9.9.9', features: ['show-reply'] }],
+      });
+      return JSON.parse(lines[0]);
+    };
+    const r = await show(md('alias.md'), 'report');
+    assert.strictEqual(r.path, 'alias.md', 'the screen asks for the style under alias.md');
+    assert.deepStrictEqual((await readJson(statePath())).styles, { 'alias.md': 'report' });
+    assert.strictEqual((await run([md('alias.md')])).out.styleReason, 'remembered');
+    assert.strictEqual((await pdfStyleFor(md('alias.md'), undefined, { home: dir })).css, path.join(presets, 'report.css'));
+
+    await fs.writeFile(md('deck.md'), '---\nmarp: true\n---\n# Slide\n');
+    assert.strictEqual((await show(md('deck.md'), 'report')).effective, false);
+  });
+
+  it('review 2: `mdv pdf --style` on an unreadable .md fails before remembering; a dangling styles.json link is not replaced', async () => {
+    if (!process.getuid || process.getuid() === 0) return;
+    await run([md('a.md'), 'report']);
+    await fs.chmod(md('a.md'), 0o000);
+    try {
+      const r = await pdfStyleFor(md('a.md'), 'default', { home: dir });
+      assert.strictEqual(r.ok, false);
+      assert.strictEqual(r.code, 'READ_FAILED');
+    } finally {
+      await fs.chmod(md('a.md'), 0o644);
+    }
+    assert.strictEqual((await readJson(statePath())).styles['a.md'], 'report');
+
+    await fs.rm(path.join(presets, 'styles.json'));
+    await fs.symlink('missing.json', path.join(presets, 'styles.json'));
+    assert.strictEqual((await runNew('fresh', { from: 'default' })).out.code, 'CATALOG_INVALID');
+    assert.strictEqual((await fs.lstat(path.join(presets, 'styles.json'))).isSymbolicLink(), true);
+    assert.strictEqual(await exists(path.join(presets, 'fresh.css')), false);
   });
 
   it('registry: style is a command; styles takes `new`; wrong shapes are usage errors', async () => {
