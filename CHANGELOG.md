@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-12-15
+
+- README を 0.7.0 の使い方に合わせた（コードの変更なし）。先頭を「Claude Code（や Codex）に頼むだけ」にし、貼る一言は `mdv --help` から同梱の `docs/agent.md` を毎回読む短い SKILL.md を置く形にした（写しが古いまま残らない）。コマンドの説明は後ろの早見にまとめ、今の `mdv style`／`mdv styles new`／`mdv show --popout`／`mdv pdf` と、入れた直後のスタイルは `default`（標準）だけである事に合わせた。
+
 ## [0.7.0] - 2026-12-15
 
 0.6.17（npm の前の公開版）からのまとめ。細目は下の 0.6.18〜0.6.45 の各項。
