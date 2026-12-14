@@ -43,7 +43,9 @@ function decodeEntities(s) {
  */
 function htmlHeadings(html) {
   const out = [];
-  const src = html.replace(/<!--[\s\S]*?-->/g, '');
+  // 0.6.45: an attribute's value is not the DOM — `<div title="<h1>例</h1>">` has no heading
+  const src = html.replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<[a-z][^\s>/]*(?:[^>"']|"[^"]*"|'[^']*')*>/gi, (tag) => tag.replace(/"[^"]*"|'[^']*'/g, '""'));
   for (const m of src.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi)) {
     out.push({ level: Number(m[1]), text: decodeEntities(m[2].replace(/<[^>]*>/g, '')).trim() });
   }

@@ -328,13 +328,14 @@ export async function runConvert({ values, positionals = [] }, { auto = false, h
     // effective:false). Never a silent unstyled PDF when the project has
     // styles to choose from.
     const abs = path.resolve(input);
+    // 0.6.40: --pdf-options follows the CSS rule too — inside the file's
+    // project or a style folder (not another customer's header/footer).
+    // 0.6.45: checked before --style is remembered (a refusal wrote it)
+    if (values['pdf-options'] && !insideReal(values['pdf-options'], [projectRoot(path.dirname(abs)), ...presetDirs()])) {
+      return styleFailure(values.json, 'OUTSIDE_PROJECT', `pdf-options outside the project (nothing was written): ${values['pdf-options']}`, { input: abs });
+    }
     const picked = await pdfStyleFor(abs, values.style || values.css);
     if (!picked.ok) return styleFailure(values.json, picked.code, picked.error, { input: abs, ...picked.extra });
-    // 0.6.40: --pdf-options follows the CSS rule too — inside the file's
-    // project or a style folder (not another customer's header/footer)
-    if (values['pdf-options'] && !insideReal(values['pdf-options'], [projectRoot(path.dirname(abs)), ...presetDirs()])) {
-      return styleFailure(values.json, 'OUTSIDE_PROJECT', `pdf-options outside the project (nothing was written): ${values['pdf-options']}`, { input: abs, ...picked.extra });
-    }
     styleArg = picked.css || undefined;
     pdfOptionsPath = values['pdf-options'] || picked.pdfOptions || undefined;
     Object.assign(extra, picked.extra);

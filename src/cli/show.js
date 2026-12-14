@@ -209,14 +209,20 @@ async function freePortFrom(servers, startPort, probe) {
  * started says its file watcher finished the first scan — an edit before
  * that never reaches the window. On a huge folder the scan outlasts this;
  * then show answers anyway, with watchReady:false.
+ * 0.6.45: another server on the port meanwhile (another serverId) is not
+ * waited for — show fails with SERVER_CHANGED instead of showing it.
  */
-async function waitWatching(port) {
+export async function waitWatching(port, serverId, fetcher = fetchJson) {
   const deadline = Date.now() + WATCH_READY_TIMEOUT_MS;
   while (Date.now() < deadline) {
     try {
-      const { status, body } = await fetchJson(`http://127.0.0.1:${port}/api/info`);
+      const { status, body } = await fetcher(`http://127.0.0.1:${port}/api/info`);
+      if (status === 200 && body && serverId && body.serverId !== serverId) {
+        throw new ShowError('SERVER_CHANGED', `another server took port ${port} while mdv show waited for it — nothing was shown; run mdv show again`);
+      }
       if (status === 200 && body && body.watching === true) return true;
-    } catch {
+    } catch (err) {
+      if (err instanceof ShowError) throw err;
       // busy scanning — ask again
     }
     await new Promise((r) => setTimeout(r, 100));
@@ -243,8 +249,8 @@ async function startServer(root, servers, deps = {}) {
     try {
       const { status, body } = await fetchJson(`http://127.0.0.1:${port}/api/info`);
       if (status === 200 && body && realpathOrResolve(body.rootPath) === root) {
-        const watchReady = body.watching === true || await waitWatching(port);
-        return { port, root, version: body.version, started: true, pid: child.pid, serverId: body.serverId || null, watchReady };
+        const watchReady = body.watching === true || await waitWatching(port, body.serverId || null);
+        return { port, root, version: body.version, started: true, pid: child.pid, serverId: body.serverId || null, watchReady, depth: body.depth };
       }
     } catch {
       // not up yet
@@ -459,8 +465,11 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
     const serverId = server.serverId || null;
     delete server.serverId;
     // 0.6.43: a started server only — top-level in the answer
-    const watchReady = server.started ? server.watchReady !== false : null;
+    let watchReady = server.started ? server.watchReady !== false : null;
     delete server.watchReady;
+    // 0.6.45: a file below the watch depth is never watched — not ready
+    const depth = server.depth;
+    delete server.depth;
 
     // 0.6.19: remembered in the project's .mdv/state.json — the .md is
     // never written (an agent's next Edit would fail on a changed file).
@@ -486,6 +495,11 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
     if (style.error) throw new ShowError(style.code || 'STYLE_NOT_FOUND', style.error);
 
     const relPath = path.relative(server.root, docPath).split(path.sep).join('/');
+    let watchReason = null;
+    if (watchReady && typeof depth === 'number' && relPath.split('/').length - 1 > depth) {
+      watchReady = false;
+      watchReason = 'depth';
+    }
     const url = buildUrl(server.port, relPath, heading && heading.text);
     const result = {
       ok: true,
@@ -501,6 +515,7 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
       server,
     };
     if (watchReady !== null) result.watchReady = watchReady;
+    if (watchReason) result.watchReason = watchReason;
     if (chosen) result.effective = effective;
     if (warning) result.warning = warning;
     if (style.css) result.css = style.css;
