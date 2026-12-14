@@ -105,11 +105,22 @@ Examples:
  * @param {number} port
  * @returns {Promise<boolean>}
  */
-export function isPortAvailable(port) {
+export async function isPortAvailable(port) {
+  return (await portStatus(port)) === 'free';
+}
+
+/**
+ * 'free', or why a listen on `port` failed (0.6.34): the error code —
+ * EADDRINUSE = taken; EPERM / EACCES = the OS or a sandbox (Codex
+ * workspace-write) refused to let this process listen at all.
+ * @param {number} port
+ * @returns {Promise<string>}
+ */
+export function portStatus(port) {
   return new Promise((resolve) => {
     const server = createNetServer();
-    server.once('error', () => resolve(false));
-    server.once('listening', () => server.close(() => resolve(true)));
+    server.once('error', (err) => resolve(err.code || 'ERROR'));
+    server.once('listening', () => server.close(() => resolve('free')));
     server.listen(port);
   });
 }

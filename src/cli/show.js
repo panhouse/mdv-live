@@ -178,17 +178,27 @@ export function pickServer(servers, file) {
     .sort((a, b) => b.root.length - a.root.length)[0] || null;
 }
 
-async function freePortFrom(servers, startPort) {
-  const { isPortAvailable } = await import('./registry.js');
+/** A free port, or {denied: code} when listening itself was refused (EPERM/EACCES — a sandbox). */
+async function freePortFrom(servers, startPort, probe) {
   const used = new Set(servers.map((s) => s.port));
+  let denied = null;
   for (let port = startPort; port < startPort + SHOW_PORT_SPAN; port++) {
-    if (!used.has(port) && await isPortAvailable(port)) return port;
+    if (used.has(port)) continue;
+    const status = await probe(port);
+    if (status === 'free') return { port };
+    if (status === 'EPERM' || status === 'EACCES') denied = status;
   }
-  return null;
+  return { denied };
 }
 
-async function startServer(root, servers) {
-  const port = await freePortFrom(servers, DEFAULT_PORT);
+async function startServer(root, servers, deps = {}) {
+  const { portStatus } = await import('./registry.js');
+  const { port, denied } = await freePortFrom(servers, DEFAULT_PORT, deps.probePort || portStatus);
+  // 0.6.34: a sandbox (e.g. Codex workspace-write) refusing the listen is
+  // not "no free port" — say so, the server has to be started outside it
+  if (!port && denied) {
+    throw new ShowError('SERVER_START_DENIED', `listening on a port was refused (${denied}) — a sandbox may have stopped the server from starting; start \`mdv <folder> --no-browser\` outside the sandbox, then run mdv show again`);
+  }
   if (!port) throw new Error('no free port to start a server');
   const child = spawn(process.execPath, [BIN_PATH, root, '--no-browser', '-p', String(port)], {
     detached: true,
@@ -382,7 +392,7 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
     } else {
       const root = realpathOrResolve(values.root || projectRoot(path.dirname(file), deps.home ? { home: deps.home } : {}));
       if (!isInside(root, file)) throw new ShowError('BAD_ROOT', `--root ${root} does not contain ${file}`);
-      server = await (deps.startServer || startServer)(root, servers);
+      server = await (deps.startServer || startServer)(root, servers, deps);
     }
 
     // 0.6.19: remembered in the project's .mdv/state.json — the .md is
@@ -459,6 +469,6 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
       const extra = err.code === 'STYLE_NOT_FOUND' ? { ...err.extra, styles: (deps.styleChoices || styleChoices)() } : err.extra;
       return fail(err.code, err.message, extra);
     }
-    return fail(['STATE_INVALID', 'CATALOG_INVALID'].includes(err.code) ? err.code : 'SHOW_FAILED', err.message);
+    return fail(['STATE_INVALID', 'CATALOG_INVALID', 'OUTSIDE_PROJECT'].includes(err.code) ? err.code : 'SHOW_FAILED', err.message);
   }
 }

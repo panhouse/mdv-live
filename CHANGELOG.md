@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.34] - 2026-12-14
+
+### Fixed
+
+- 別の案件を書き換える・失敗しながら消す・落ちるの直し（0.6.29 の点検の残り）。案件フォルダへのリンク越しの `mdv style <md> <名前>`／`--unset` が、リンク先（別の案件）の `.mdv/state.json` を書き換えていた → `OUTSIDE_PROJECT` で何も書かない。`mdv.config.json` の `pdfOptions` と前文の `pdf-options:` に案件の境の検査が無く、別の案件の PDF の設定（ヘッダー・フッター）を拾えた → CSS と同じく案件かスタイルの置き場の中だけ（外は `STYLE_NOT_FOUND`）。`mdv style <md> --unset`／`<名前>` が失敗を返しながら `.mdv/state.json` を消す・書き換えていた → 先に答えを出し、失敗なら何も書かない（`mdv show/pdf --style` も同じ）。`undecided` の時の `mdv style` の JSON のキーを `candidates` から `styleCandidates`（`mdv show`・`mdv pdf` と同じ）にし、Marp のスライドは `undecided` にしない（`mdv pdf` が止めていた）。読めない `styles/` フォルダで例外が出てサーバーと見張りが止まっていた → `STYLES_UNREADABLE` を返す。サンドボックス（Codex の workspace-write）がポートの listen を止めた時の `mdv show` が「no free port」だった → `SERVER_START_DENIED` と「枠の外でサーバーを立てる」案内。`docs/agent.md` を、見せる前にスタイルを決める順・`effective` の見方・`undecided` の解き方・今の表示と終わり方・全部の失敗コードに直し、人向けの画面の説明を外す。
+
 ## [0.6.32] - 2026-12-14
 
 ### Fixed
