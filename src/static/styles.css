@@ -403,8 +403,12 @@ body.sidebar-dragging .main {
 
 /* 0.6.18 present view (modules/presentView.js): only the document. A folded
    sidebar is not rendered at all (its file names must not be on a shared
-   screen); unfolding it with the toggle shows it as usual. */
+   screen); unfolding it with the toggle shows it as usual.
+   0.6.23: the whole toolbar (theme, PDF, file name) is gone too — the window
+   title carries the file name, the style decides the look, `mdv pdf` makes
+   the PDF. */
 body.present-mode .sidebar.collapsed,
+body.present-mode .toolbar,
 body.present-mode .resize-handle,
 body.present-mode #tabBar,
 body.present-mode #editToggle,

@@ -21,25 +21,6 @@
         /* styles.css is the main app's sheet (body: 100vh/overflow hidden);
            this window is a plain scrolling page around one part. */
         body { height: auto; min-height: 100vh; overflow: auto; }
-        .popout-header {
-            position: sticky; top: 0; z-index: 1;
-            display: flex; align-items: center; gap: 10px;
-            padding: 6px 14px;
-            font-size: 12px;
-            color: var(--text-muted);
-            background: var(--bg-secondary);
-            border-bottom: 1px solid var(--border);
-        }
-        .popout-header .name { color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .popout-header .spacer { flex: 1; }
-        .popout-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); flex: none; }
-        .popout-dot.live { background: #3fb950; }
-        .popout-fit {
-            font-size: 12px; padding: 2px 8px; cursor: pointer;
-            color: var(--text-secondary); background: var(--bg-primary);
-            border: 1px solid var(--border); border-radius: 5px;
-        }
-        .popout-fit[aria-pressed="true"] { color: var(--text-primary); border-color: var(--text-muted); }
         .popout-warning {
             display: none;
             padding: 6px 14px; font-size: 12px;
@@ -61,13 +42,6 @@
     </style>
 </head>
 <body>
-    <div class="popout-header">
-        <span class="popout-dot" id="popoutDot" title="元のファイルの変更に追従"></span>
-        <span class="name" id="popoutName"></span>
-        <span class="spacer"></span>
-        <span id="popoutStatus"></span>
-        <button type="button" class="popout-fit" id="popoutFit" aria-pressed="false" title="横に長い中身をウィンドウの幅に合わせて縮める">幅に合わせる</button>
-    </div>
     <div class="popout-warning" id="popoutWarning" role="status"></div>
     <div class="popout-body markdown-body" id="popoutBody"><div class="popout-scale" id="popoutScale"></div></div>
 
@@ -97,11 +71,7 @@
         let ws = null;
         const body = document.getElementById('popoutBody');
         const scaleBox = document.getElementById('popoutScale');
-        const dot = document.getElementById('popoutDot');
-        const statusEl = document.getElementById('popoutStatus');
         const warning = document.getElementById('popoutWarning');
-        const fitBtn = document.getElementById('popoutFit');
-        const nameEl = document.getElementById('popoutName');
         const parser = new DOMParser();
         const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
         document.getElementById('hljs-theme').href = HLJS_THEMES[theme];
@@ -116,22 +86,19 @@
             return anchor.kind === 'section' ? heading : `${heading} のコードブロック ${anchor.b + 1}`;
         };
         // 0.6.19: the file name only — the folder path (a customer's
-        // folder name) must not be on a shared screen.
+        // folder name) must not be on a shared screen. 0.6.23: no header bar
+        // in this window (only the part) — the name is in the window title.
         const setLabel = () => {
-            nameEl.textContent = `${fileName}  ·  ${label()}`;
             document.title = `${label()} - ${fileName} - MDV`;
         };
         setLabel();
 
         // ---- fit to width -------------------------------------------------
-        // 0.6.19: on unless the person turned it off (a cut-off tree is unreadable)
-        let fit = localStorage.getItem('mdv-popout-fit') !== '0';
+        // Always on (0.6.23: no toggle — a cut-off tree is unreadable).
         function applyFit() {
-            fitBtn.setAttribute('aria-pressed', String(fit));
             scaleBox.style.transform = '';
             scaleBox.style.width = '';
             body.style.height = '';
-            if (!fit) return;
             const avail = body.clientWidth - 28;
             const natural = Math.max(scaleBox.scrollWidth, ...[...scaleBox.querySelectorAll('pre')].map((p) => p.scrollWidth + 34));
             if (natural <= avail) return;
@@ -140,11 +107,6 @@
             scaleBox.style.transform = `scale(${s})`;
             body.style.height = (scaleBox.scrollHeight * s + 28) + 'px';
         }
-        fitBtn.addEventListener('click', () => {
-            fit = !fit;
-            localStorage.setItem('mdv-popout-fit', fit ? '1' : '0');
-            applyFit();
-        });
         window.addEventListener('resize', applyFit);
 
         // ---- render ---------------------------------------------------------
@@ -204,7 +166,6 @@
             applyFit();
             if (shownOnce) window.scrollTo(x, y);
             shownOnce = true;
-            statusEl.textContent = `更新 ${new Date().toLocaleTimeString('ja-JP')}`;
             body.dataset.rendered = String(seq);
         }
 
@@ -247,7 +208,6 @@
             ws = new WebSocket(`${protocol}//${location.host}/ws`);
             ws.onopen = () => {
                 retry = 0;
-                dot.classList.add('live');
                 ws.send(JSON.stringify({ type: 'watch', path }));
                 // Anything written while we were disconnected; announce
                 // after the first render so the server knows what is shown.
@@ -275,13 +235,11 @@
                 }
             };
             ws.onclose = () => {
-                dot.classList.remove('live');
                 retry = Math.min(retry + 1, 6);
                 setTimeout(connect, 500 * 2 ** retry);
             };
         }
 
-        fitBtn.setAttribute('aria-pressed', String(fit));
         connect();
     </script>
 </body>

@@ -72,7 +72,10 @@ test('present view: only the document in its style — no other names, no tab ba
   await expect(page.locator('#tabBar')).toBeHidden();
   await expect(page.locator('#editToggle')).toBeHidden();
   await expect(page.locator('#shutdownBtn')).toBeHidden();
-  await expect(page.locator('.toolbar-spacer')).toHaveText('企画.md');
+  // 0.6.23: no toolbar at all (theme / PDF / file name) — the title has the name
+  await expect(page.locator('.toolbar')).toBeHidden();
+  await expect(page.locator('#themeToggle')).toBeHidden();
+  await expect(page.locator('#printBtn')).toBeHidden();
   await expect(page).toHaveTitle('企画.md - MDV');
   // nor in a hover tooltip (dogfood 2026-12-14: the file name's title was "04_提案/企画.md")
   const titles = await page.evaluate(() => [...document.querySelectorAll('[title]')].map((e) => e.title));
@@ -152,12 +155,12 @@ test('--open goes to the most recently active window only, and is "shown" on its
   await second.close();
 });
 
-test('a show arriving while the window is still opening the same file makes ONE tab (file name stays in the toolbar)', async ({ page }) => {
+test('a show arriving while the window is still opening the same file makes ONE tab (file name stays in the title)', async ({ page }) => {
   const opened = [];
   const openUrl = async (u) => { opened.push(u); await page.goto(u); };
   const r = await show({ open: true, heading: '第3回' }, { openUrl, openWaitMs: 10_000 });
   expect(r.out).toMatchObject({ status: 'shown', window: 'opened' });
-  await expect(page.locator('.toolbar-spacer')).toHaveText('企画.md');
+  await expect(page).toHaveTitle('企画.md - MDV');
   await expect(page.locator('#tabBar .tab')).toHaveCount(1);
 });
 

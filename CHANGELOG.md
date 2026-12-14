@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.23] - 2026-12-14
+
+### Changed
+
+- 見せる画面（`?view=present`）：上の帯（テーマの切り替え・PDF ボタン・ファイル名）も出さない。ファイル名はウィンドウの題に出る。見た目はスタイル、PDF は `mdv pdf` で決まる。
+- 別ウィンドウ（`--popout`・`--block`）：上の帯（ファイル名・更新の時刻・追従の点・「幅に合わせる」）を出さない。中身だけを出す。幅に合わせるのは常に入（前に切った設定が残っていても効く）。
+
 ## [0.6.22] - 2026-12-14
 
 ### Fixed
