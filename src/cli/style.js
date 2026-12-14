@@ -6,8 +6,8 @@
  *   mdv style <file.md>                     which style this file gets, and why
  *   mdv style <file.md> <name|label|css|default>
  *                                           remember it for the file — the SAME
- *                                           code as `mdv show --style`
- *                                           (src/styles/rememberStyle.js)
+ *                                           code as `mdv show/pdf --style`
+ *                                           (rememberAndResolve)
  *   mdv style <folder> <name|...>           the folder's mdv.config.json `css`
  *                                           = default for every .md below it
  *   mdv style <file|folder> --unset         forget it / drop that `css`
@@ -34,7 +34,7 @@ import path from 'node:path';
 
 import { isMarp } from '../rendering/markdown.js';
 import { resolveAutoStyle } from '../styles/autoStyle.js';
-import { forgetStyle, rememberStyle, resolveStyleOption } from '../styles/rememberStyle.js';
+import { forgetStyle, rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
 import { findPreset, pairedPdfOptions, presetDirs, styleChoices } from '../styles/presetDirs.js';
 import { atomicWrite } from '../utils/atomicWrite.js';
 import { withLock } from '../concurrency/pathLock.js';
@@ -127,15 +127,16 @@ const under = (root, p) => {
 
 /**
  * A folder whose mdv.config.json `mdv style` may write: really (realpath)
- * inside a project folder under ~/projects — not ~/projects itself, not
- * elsewhere, and not a link from one project into another.
+ * inside a project folder under ~/projects, named by a path in that same
+ * project — not ~/projects itself, not elsewhere, not a link into another
+ * project (from a project or from outside).
  */
 export function folderInProject(dir, home = os.homedir()) {
   const projects = path.resolve(home, 'projects').normalize('NFC');
   const real = under(realpathOr(projects), realpathOr(dir));
   if (!real) return false;
   const lexical = under(projects, path.resolve(dir).normalize('NFC'));
-  return !lexical || lexical.split(path.sep)[0] === real.split(path.sep)[0];
+  return !!lexical && lexical.split(path.sep)[0] === real.split(path.sep)[0];
 }
 
 /** Name / label / css / pdfOptions / styleReason of a resolveAutoStyle result. */
@@ -203,7 +204,11 @@ export async function runStyle({ values, positionals = [] }, deps = {}) {
     if (!['.md', '.markdown'].includes(path.extname(target).toLowerCase())) {
       return fail('NOT_MARKDOWN', `not a markdown file: ${positionals[0]}`);
     }
-    return done(await styleFile(target, style, values.unset, { homeOpt, autoOpts, find, dirs }));
+    // The file is keyed by the path as given (not its real path): that is
+    // what `mdv pdf <path>` and the screen (rootDir + relative path) look up,
+    // so a linked .md answers what they use — and its memory stays in the
+    // project it was named in.
+    return done(await styleFile(path.resolve(positionals[0]).normalize('NFC'), style, values.unset, { homeOpt, autoOpts, find, dirs }));
   } catch (err) {
     if (err instanceof StyleError) return fail(err.code, err.message, err.extra);
     if (err.code === 'STATE_INVALID' || err.code === 'CONFIG_INVALID') return fail(err.code, err.message);
@@ -220,9 +225,8 @@ async function styleFile(file, style, unset, { homeOpt, autoOpts, find, dirs }) 
   } else if (style !== undefined) {
     chosen = resolveStyleOption(file, style, { find, ...homeOpt });
     if (!chosen.ok) throw new StyleError('STYLE_NOT_FOUND', chosen.error);
-    await rememberStyle(file, chosen, homeOpt);
   }
-  const picked = resolveAutoStyle(file, content, autoOpts);
+  const picked = chosen ? (await rememberAndResolve(file, content, chosen, autoOpts)).picked : resolveAutoStyle(file, content, autoOpts);
   if (picked.error) {
     throw new StyleError(picked.code || 'STYLE_NOT_FOUND', picked.error, { file, styleReason: picked.source, ...(chosen ? { remembered: chosen.name } : {}) });
   }
@@ -232,11 +236,13 @@ async function styleFile(file, style, unset, { homeOpt, autoOpts, find, dirs }) 
   if (chosen) {
     result.remembered = chosen.name;
     result.effective = picked.source === 'remembered' && !marp;
-    if (picked.source === 'front-matter') {
+    if (!marp && picked.source === 'front-matter') {
       result.note = 'remembered, but the css: in this file\'s front matter wins on screen and in the PDF; remove that line to use the remembered style';
-    } else if (marp) {
-      result.note = 'a Marp deck: the PDF uses the deck\'s own theme, not this style';
     }
+  }
+  if (marp) {
+    result.effective = false;
+    result.note = 'a Marp deck: the screen and the PDF use the deck\'s own theme, not this style';
   }
   if (removed !== null) result.unset = removed;
   if (picked.candidates) {
@@ -334,7 +340,12 @@ export async function createPreset({ name, from, label, forText }, { env = proce
   }
   const readCatalog = () => {
     let text;
-    try { text = fs.readFileSync(catalogFile, 'utf-8'); } catch { return {}; }
+    try {
+      text = fs.readFileSync(catalogFile, 'utf-8');
+    } catch (err) {
+      if (err.code === 'ENOENT') return {};
+      throw new StyleError('CATALOG_INVALID', `cannot read (nothing was written): ${catalogFile}`);
+    }
     let parsed;
     try { parsed = JSON.parse(text); } catch { parsed = null; }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -360,12 +371,20 @@ export async function createPreset({ name, from, label, forText }, { env = proce
     throw err;
   }
   const forLine = forText || `copy of ${source.name}`;
+  const entry = { for: forLine };
+  if (label) entry.label = label;
   await withLock(catalogFile, async () => {
-    const catalog = readCatalog();
-    const entry = { for: forLine };
-    if (label) entry.label = label;
-    catalog[name] = entry;
-    await atomicWrite(catalogFile, JSON.stringify(catalog, null, 2) + '\n');
+    // another `mdv styles new` process may replace styles.json at the same
+    // moment (last rename wins): re-read until our entry is in it.
+    for (let tries = 0; tries < 20; tries++) {
+      const catalog = readCatalog();
+      if (JSON.stringify(catalog[name]) === JSON.stringify(entry)) return;
+      catalog[name] = entry;
+      const stat = fs.existsSync(catalogFile) ? fs.statSync(catalogFile) : null;
+      await atomicWrite(catalogFile, JSON.stringify(catalog, null, 2) + '\n', stat);
+      await new Promise((r) => setTimeout(r, 5 + Math.floor(Math.random() * 20)));
+    }
+    throw new StyleError('STYLE_FAILED', `${catalogFile} kept changing; ${name} may be missing from it`);
   });
   const made = findPreset(name, presetDirs({ env, home }));
   return {

@@ -6,12 +6,13 @@
  * you see is what the PDF gets. (--style / the Style panel come first in
  * their own paths.) First hit wins:
  *
- *   1. remembered     what `mdv show/pdf --style` chose for this file, kept in
- *                     the project's .mdv/state.json (src/styles/rememberStyle.js;
- *                     the .md itself is never written). source 'remembered'
- *   2. front matter   `css: <preset name | label | path relative to the .md | default>`
+ *   1. front matter   `css: <preset name | label | path relative to the .md | default>`
  *                     a person wrote (read only). source 'front-matter'
  *                     `pdf-options: <path relative to the .md>` (optional)
+ *                     (0.6.20: before the remembered one — see below)
+ *   2. remembered     what `mdv show/pdf/style` chose for this file, kept in
+ *                     the project's .mdv/state.json (src/styles/rememberStyle.js;
+ *                     the .md itself is never written). source 'remembered'
  *   3. mdv.config.json `css` / `pdfOptions`, nearest one walking up from
  *                     the .md's folder, never above the project (below)
  *   4. nothing named  → source 'default' if the project has no styles/

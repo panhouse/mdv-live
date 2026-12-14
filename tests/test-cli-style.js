@@ -20,9 +20,15 @@ import path from 'node:path';
 
 import { runStyle, runStyles } from '../src/cli/style.js';
 import { runShow } from '../src/cli/show.js';
+import { pdfStyleFor } from '../src/cli/convert.js';
 import { commands, parseCommandArgs, resolveCommand } from '../src/cli/registry.js';
 import { UsageError } from '../src/cli/errors.js';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { findPreset } from '../src/styles/presetDirs.js';
+import { resolveAutoStyle } from '../src/styles/autoStyle.js';
+
+const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'mdv.js');
 
 describe('mdv style / mdv styles new', () => {
   let dir;
@@ -262,6 +268,119 @@ describe('mdv style / mdv styles new', () => {
     assert.strictEqual(await fs.readFile(r.out.pdfOptions, 'utf-8'), '{}\n');
     const plain = await runNew('plain', { from: 'minutes' });
     assert.strictEqual(plain.out.pdfOptions, null);
+  });
+
+  it('review: a linked .md is keyed by the path given — what mdv pdf / the screen look up — and stays in the project it was named in', async () => {
+    await fs.symlink(md('a.md'), md('alias.md'));
+    const r = await run([md('alias.md'), 'report']);
+    assert.strictEqual(r.out.effective, true);
+    // mdv pdf resolves path.resolve(input); the screen rootDir + relative path
+    assert.strictEqual(resolveAutoStyle(md('alias.md'), '# A\n', { home: dir }).source, 'remembered');
+    const other = path.join(dir, 'projects', '065_y');
+    await fs.mkdir(other, { recursive: true });
+    await fs.writeFile(path.join(other, 'b.md'), '# B\n');
+    await fs.symlink(path.join(other, 'b.md'), md('b.md'));
+    await run([md('b.md'), 'report']);
+    assert.strictEqual(await exists(path.join(other, '.mdv')), false, 'the other project is not written');
+    assert.strictEqual((await readJson(statePath())).styles['b.md'], 'report');
+  });
+
+  it('review: a .mdv linked to another project is never written through; an unreadable state.json is not read as empty', async () => {
+    const other = path.join(dir, 'projects', '065_y', '.mdv');
+    await fs.mkdir(other, { recursive: true });
+    await fs.writeFile(path.join(other, 'state.json'), '{"styles":{"a.md":"default"}}');
+    await fs.symlink(other, path.join(project, '.mdv'));
+    const r = await run([md('a.md')], { unset: true });
+    assert.strictEqual(r.out.code, 'STATE_INVALID');
+    assert.strictEqual(await fs.readFile(path.join(other, 'state.json'), 'utf-8'), '{"styles":{"a.md":"default"}}');
+    await fs.unlink(path.join(project, '.mdv'));
+
+    if (process.getuid && process.getuid() !== 0) {
+      await fs.mkdir(path.join(project, '.mdv'));
+      await fs.writeFile(statePath(), '{"styles":{"x.md":"report"},"keep":1}');
+      await fs.chmod(statePath(), 0o000);
+      try {
+        assert.strictEqual((await run([md('a.md'), 'default'])).out.code, 'STATE_INVALID');
+      } finally {
+        await fs.chmod(statePath(), 0o644);
+      }
+      assert.strictEqual(await fs.readFile(statePath(), 'utf-8'), '{"styles":{"x.md":"report"},"keep":1}');
+    }
+  });
+
+  it('review: a folder named through a link from outside ~/projects into a project is refused', async () => {
+    const other = path.join(dir, 'projects', '065_y', 'docs');
+    await fs.mkdir(other, { recursive: true });
+    await fs.symlink(other, md('toB'));
+    const via = path.join(dir, 'viaA');
+    await fs.symlink(project, via);
+    try {
+      assert.strictEqual((await run([path.join(via, 'toB'), 'report'])).out.code, 'OUTSIDE_PROJECT');
+      assert.strictEqual(await exists(path.join(other, 'mdv.config.json')), false);
+    } finally {
+      await fs.unlink(via);
+    }
+  });
+
+  it('review: a Marp deck says its own theme is used (screen and PDF), never effective', async () => {
+    await fs.writeFile(md('deck.md'), '---\nmarp: true\ncss: minutes\n---\n# Slide\n');
+    const r = await run([md('deck.md'), 'default']);
+    assert.strictEqual(r.out.marp, true);
+    assert.strictEqual(r.out.effective, false);
+    assert.match(r.out.note, /Marp/);
+    assert.doesNotMatch(r.out.note, /front matter wins/);
+  });
+
+  it('review: styles new — an unreadable styles.json is an error, and parallel processes keep every entry', async () => {
+    if (process.getuid && process.getuid() !== 0) {
+      await fs.chmod(path.join(presets, 'styles.json'), 0o000);
+      try {
+        assert.strictEqual((await runNew('blue', { from: 'report' })).out.code, 'CATALOG_INVALID');
+      } finally {
+        await fs.chmod(path.join(presets, 'styles.json'), 0o644);
+      }
+      assert.strictEqual(await exists(path.join(presets, 'blue.css')), false);
+    }
+    const names = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'];
+    const env = { ...process.env, HOME: dir, MDV_STYLES_DIR: presets, NODE_OPTIONS: '--max-old-space-size=512' };
+    const codes = await Promise.all(names.map((n) => new Promise((resolve) => {
+      execFile(process.execPath, [BIN, 'styles', 'new', n, '--from', 'report', '--json'], { env }, (err) => resolve(err ? err.code : 0));
+    })));
+    assert.deepStrictEqual(codes, names.map(() => 0));
+    const catalog = await readJson(path.join(presets, 'styles.json'));
+    for (const n of [...names, 'report']) assert.ok(catalog[n], `${n} kept in styles.json`);
+  });
+
+  it('one order everywhere: with a front matter css:, `mdv show --style` and `mdv pdf --style` say front-matter / effective:false and the PDF uses the front matter CSS', async () => {
+    const lines = [];
+    await runShow({ values: { json: true, style: 'report' }, positionals: [md('fm.md')] }, {
+      write: (l) => lines.push(l),
+      home: dir,
+      discoverServers: async () => [{ port: 9001, root: project, version: '9.9.9', features: ['show-reply'] }],
+    });
+    const shown = JSON.parse(lines[0]);
+    assert.strictEqual(shown.style, 'minutes');
+    assert.strictEqual(shown.styleReason, 'front-matter');
+    assert.strictEqual(shown.effective, false);
+
+    const pdf = await pdfStyleFor(md('fm.md'), 'report', { home: dir });
+    assert.strictEqual(pdf.ok, true);
+    assert.strictEqual(pdf.css, path.join(presets, 'minutes.css'), 'the PDF wears what the screen shows');
+    assert.strictEqual(pdf.extra.styleReason, 'front-matter');
+    assert.strictEqual(pdf.extra.effective, false);
+    assert.strictEqual(pdf.extra.styleName, 'minutes');
+
+    // without a front matter the chosen style applies: reason "option", effective
+    const plain = await pdfStyleFor(md('a.md'), '提案書', { home: dir });
+    assert.strictEqual(plain.css, path.join(presets, 'report.css'));
+    assert.strictEqual(plain.pdfOptions, path.join(presets, 'pdf-options-report.json'));
+    assert.deepStrictEqual([plain.extra.styleReason, plain.extra.effective, plain.extra.styleName], ['option', true, 'report']);
+    const lines2 = [];
+    await runShow({ values: { json: true, style: 'report' }, positionals: [md('a.md')] }, {
+      write: (l) => lines2.push(l), home: dir,
+      discoverServers: async () => [{ port: 9001, root: project, version: '9.9.9', features: ['show-reply'] }],
+    });
+    assert.deepStrictEqual([JSON.parse(lines2[0]).styleReason, JSON.parse(lines2[0]).effective], ['option', true]);
   });
 
   it('registry: style is a command; styles takes `new`; wrong shapes are usage errors', async () => {
