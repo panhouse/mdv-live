@@ -89,20 +89,22 @@ function findProject(mdDir, home) {
 }
 
 /**
- * 0.6.40: throws OUTSIDE_PROJECT when `mdPath` (as given, before links are
- * resolved) really lives in another project than the one its path names —
- * a link inside project A to project B (A/link_B/doc.md), or a link from
- * anywhere to a folder of a project (B_link/sub/doc.md). mdv style / show /
- * pdf refuse it: they would write B's .mdv/state.json, serve all of B, or
- * overwrite B's PDF (the server refuses such a link too).
+ * 0.6.40: throws OUTSIDE_PROJECT when the folder of `mdPath` (as given,
+ * before links are resolved) really is in another project than the one its
+ * path names — a folder link inside project A to project B
+ * (A/link_B/doc.md), or a link from anywhere to a folder of a project
+ * (B_link/sub/doc.md). mdv style / show / pdf refuse it: they would write
+ * B's .mdv/state.json, serve all of B, or overwrite B's PDF (the server
+ * refuses such a link too). A linked .md file in a project's own folder
+ * keeps its 0.6.28 meaning (remembered in the project it is named in).
  */
 export function checkSameProject(mdPath, { home = os.homedir() } = {}) {
-  const given = path.resolve(mdPath);
-  const real = fs.existsSync(given) ? realpath(given) : path.join(realpath(path.dirname(given)), path.basename(given));
-  const named = findProject(path.dirname(given), home);
-  const actual = findProject(path.dirname(real), home);
+  const dir = path.dirname(path.resolve(mdPath));
+  const realDir = realpath(dir);
+  const named = findProject(dir, home);
+  const actual = findProject(realDir, home);
   if (actual.bounded && realpath(named.root) !== actual.root) {
-    const err = new Error(`the file is in another project, reached through a link (nothing was done): ${mdPath} → ${real}; use its own path`);
+    const err = new Error(`the file's folder is in another project, reached through a link (nothing was done): ${dir} → ${realDir}; use its own path`);
     err.code = 'OUTSIDE_PROJECT';
     throw err;
   }
