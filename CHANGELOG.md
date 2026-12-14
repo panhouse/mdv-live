@@ -15,7 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 前文に `css:` が在る md に `mdv show --style X`／`mdv pdf --style X` を打つと、画面は前文のままなのに `styleReason:"option"` と返り、PDF は X で出ていた（画面と PDF が食い違う）。効き方の順を1つ（前文＞覚えた物＞mdv.config.json＞既定）にそろえ、show・pdf・style の3つが同じ処理で覚えて答える。前文が勝つ時は `effective:false`・`styleReason:"front-matter"` を返し、PDF も前文の CSS で出す。
 - `.mdv` や `state.json` がリンクの時・読めない時は、空と見なして書き直さずエラー（STATE_INVALID）にする。
+- `mdv pdf` と画面の PDF ボタン：md の前文の `document_title`（PDF の題名）と `page_media_type: print`（長い表の見出しの行をページごとに繰り返す）が 0.6.20 から PDF に届いていなかった（題名が一時ファイルの URL になり、表は2ページ目から見出しなし）→ この2つだけ届ける（#37）。
 - `mdv pdf -h` の説明を今の順に直す（前文の `css:` が先・`--style` は `.mdv/state.json` に覚える）。
+
+## [0.6.27] - 2026-12-14
+
+### Removed
+
+- 普通の画面：上の帯の Style ボタンと、その欄（CSS・PDF options のパス入力・Apply・Clear）をなくす。文書のスタイルを決めるのは Claude Code だけ（`mdv show/pdf --style`、md の前文 `css:`、`mdv.config.json` の `css`）。前にこの欄で入れたパスがブラウザに残っていても、もう画面にも PDF にも効かない。画面のスタイルと PDF ボタンは今までどおり文書のスタイルに従う。
+
+### Changed
+
+- `mdv.config.json` に `pdfOptions` だけ（`css` なし）を書いた時も、画面の PDF ボタンと `mdv pdf` がその PDF options を使う（今までは画面では Style 欄を通してだけ効いていた）。
 
 ## [0.6.26] - 2026-12-14
 

@@ -208,24 +208,6 @@ describe('PDF Export API', () => {
     assert.doesNotMatch(cliText, /\b(execFileSync|spawnSync|exec)\s*\(\s*['"]npx['"]/);
   });
 
-  // Regression: 0.5.14 codex round 1 [P2] — Style パネルを開いたまま CSS-only
-  // で印刷ダイアログを使うと、パネルの input/button が PDF に混入する。
-  // @media print で .pdf-style-panel も非表示になっていることを担保
-  it('@media print hides .pdf-style-panel to keep it out of browser-printed PDFs', async () => {
-    const cssText = await fs.readFile(
-      path.join(__dirname, '..', 'src/static/styles.css'),
-      'utf-8',
-    );
-    // 簡易チェック: print block 内のどこかで .pdf-style-panel が hidden にされてる
-    const printBlock = cssText.match(/@media print\s*\{[\s\S]*?\n\}/g) || [];
-    const hidesStylePanel = printBlock.some((block) =>
-      /\.pdf-style-panel[^{}]*\{[^}]*display\s*:\s*none/.test(block) ||
-      /\.pdf-style-panel(?=[\s,])[^{}]*?display\s*:\s*none/.test(block) ||
-      /\.pdf-style-panel\s*[,{]/.test(block) && /display\s*:\s*none\s*!important/.test(block),
-    );
-    assert.ok(hidesStylePanel, '@media print should hide .pdf-style-panel');
-  });
-
   // Regression: 0.5.13 codex round 1 [P1] — md-to-pdf CLI はソース隣に
   // foo.pdf を書く挙動。既存 foo.pdf があると上書きされ、その後 temp に
   // rename されるとワークスペースから消える事故。JS API 利用 + writeFile
@@ -320,6 +302,26 @@ describe('PDF Export API', () => {
       assert.deepStrictEqual(newFiles, [], `temp files leaked into source dir: ${newFiles.join(', ')}`);
 
       await fs.unlink(outPath).catch(() => {});
+    } finally {
+      await fs.rm(sourceDir, { recursive: true, force: true });
+    }
+  });
+
+  // Regression: 0.6.20 が md の front matter を丸ごと外してから
+  // md-to-pdf に渡すようにしたため、document_title が届かず、PDF の題名が
+  // `localhost:<port>/.mdv-pdf-tmp.….md#` になっていた（対外 PDF をブラウザ
+  // で開くとタブにそのまま出る）。
+  it('exportMarkdownPdf: document_title in the front matter becomes the PDF title', { timeout: PDF_TEST_TIMEOUT_MS }, async () => {
+    const { exportMarkdownPdf } = await import('../src/services/pdf.js');
+    const sourceDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-title-test-'));
+    try {
+      const mdPath = path.join(sourceDir, 'doc.md');
+      await fs.writeFile(mdPath, '---\ndocument_title: MDV Title Check\n---\n\n# Hi\n');
+      const outPath = path.join(sourceDir, 'out.pdf');
+      await exportMarkdownPdf(mdPath, outPath);
+      const pdf = (await fs.readFile(outPath)).toString('latin1');
+      assert.ok(pdf.includes('/Title (MDV Title Check)'), 'the PDF title must be the document_title');
+      assert.ok(!/\/Title \([^)]*mdv-pdf-tmp/.test(pdf), 'the temp file name must not be the title');
     } finally {
       await fs.rm(sourceDir, { recursive: true, force: true });
     }

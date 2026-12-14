@@ -85,7 +85,7 @@ export function setupPdfRoutes(app) {
       if (isMarp(content)) {
         await exportMarpPdf(fullPath, outputPath);
       } else if (auto === true) {
-        // 0.6.18: the screen's print button with no Style-panel override —
+        // 0.6.18: the screen's print button —
         // the CSS the file asks for, same rule as `mdv pdf` and the screen
         // (src/styles/autoStyle.js, GET /api/doc-style).
         const picked = resolveAutoStyle(fullPath, content, { serverRoot: app.locals.rootDir });

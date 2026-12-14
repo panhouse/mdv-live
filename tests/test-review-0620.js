@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { pickBlock } from '../src/static/lib/blockPopout.js';
-import { looksLikeYaml, pdfSource, readFrontMatter } from '../src/rendering/frontMatter.js';
+import { looksLikeYaml, pdfInput, pdfSettings, pdfSource, readFrontMatter } from '../src/rendering/frontMatter.js';
 import { renderMarkdown } from '../src/rendering/markdown.js';
 import { resolveAutoStyle } from '../src/styles/autoStyle.js';
 import { rememberStyle, resolveStyleOption } from '../src/styles/rememberStyle.js';
@@ -54,6 +54,21 @@ describe('review 0.6.20', () => {
     assert.ok(!fm.includes('A社') && fm.includes('# 本文'));
   });
 
+  // 0.6.20 took the whole front matter off before md-to-pdf saw it,
+  // so document_title (the PDF's title) and page_media_type: print (a
+  // table's header row on every page) silently stopped working.
+  it('document_title / page_media_type of the md front matter reach md-to-pdf; nothing else does', () => {
+    const src = pdfInput('---\ncss: a.css\ndocument_title: 見積書｜A社\npage_media_type: print\nscript: evil.js\n---\n# 本文\n', '/x/fit.js');
+    const head = src.slice(0, src.indexOf('\n---\n') + 1);
+    assert.ok(head.includes('  - path: "/x/fit.js"\n'), head);
+    assert.ok(head.includes('document_title: "見積書｜A社"\n'), head);
+    assert.ok(head.includes('page_media_type: "print"\n'), head);
+    assert.ok(!src.includes('evil.js') && !src.includes('a.css'), src);
+    assert.ok(src.endsWith('# 本文\n'));
+    assert.deepStrictEqual(pdfSettings('---\npage_media_type: paper\n---\n# x\n'), {});
+    assert.deepStrictEqual(pdfSettings('# no front matter\n'), {});
+  });
+
   it('#5 a new document at the same path naming its own css: wins over the remembered style', async () => {
     const proj = path.join(home, 'projects', '501_x');
     await fs.mkdir(proj, { recursive: true });
@@ -79,6 +94,20 @@ describe('review 0.6.20', () => {
     await fs.writeFile(md, '# x\n');
     const picked = resolveAutoStyle(md, '# x\n', { home, serverRoot: plain, presetDirs: [] });
     assert.strictEqual(picked.css, path.join(plain, 'report.css'));
+  });
+
+  it('0.6.27 mdv.config.json with pdfOptions but no css: built-in CSS with those PDF options (it used to reach the PDF button only via the Style panel)', async () => {
+    const only = path.join(dir, 'optsonly');
+    await fs.mkdir(only, { recursive: true });
+    await fs.writeFile(path.join(only, 'mdv.config.json'), '{"pdfOptions":"pdf-options.json"}');
+    const md = path.join(only, 'doc.md');
+    await fs.writeFile(md, '# x\n');
+    const picked = resolveAutoStyle(md, '# x\n', { home, serverRoot: only, presetDirs: [] });
+    assert.deepStrictEqual(picked, { css: null, pdfOptions: path.join(only, 'pdf-options.json'), source: 'mdv.config.json', name: 'default' });
+    // a project with styles/ to choose from stays undecided (no CSS is chosen)
+    await fs.mkdir(path.join(only, 'styles'));
+    await fs.writeFile(path.join(only, 'styles', 'report.css'), 'body{}');
+    assert.strictEqual(resolveAutoStyle(md, '# x\n', { home, serverRoot: only, presetDirs: [] }).source, 'undecided');
   });
 
   it('#13 a broken .mdv/state.json is never overwritten — remembering stops with STATE_INVALID', async () => {
