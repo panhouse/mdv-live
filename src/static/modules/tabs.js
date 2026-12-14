@@ -279,7 +279,10 @@ export const TabManager = {
         const active = state.tabs[state.activeTabIndex];
         if (elements.toolbarSpacer) {
             elements.toolbarSpacer.textContent = state.tabs.length === 1 && active ? active.name : '';
-            elements.toolbarSpacer.title = state.tabs.length === 1 && active ? active.path : '';
+            // The present window (`mdv show`) is shown to the other side: its
+            // hover tooltip must not carry the folder names (0.6.20 dogfood).
+            const presenting = document.body.classList.contains('present-mode');
+            elements.toolbarSpacer.title = state.tabs.length === 1 && active && !presenting ? active.path : '';
         }
         document.title = active ? `${active.name} - MDV` : 'MDV - Markdown Viewer';
     },

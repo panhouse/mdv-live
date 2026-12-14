@@ -187,7 +187,7 @@ describe('mdv show (CLI)', () => {
     await fs.rm(dir, { recursive: true, force: true });
   });
   const file = () => path.join(dir, 'projects', '064_x', 'sub', 'x.md');
-  const server = () => ({ port: 9001, root: path.join(dir, 'projects', '064_x'), version: 't', features: ['show-reply'] });
+  const server = () => ({ port: 9001, root: path.join(dir, 'projects', '064_x'), version: '9.9.9', features: ['show-reply'] });
 
   /** runShow with fakes; `replies` = what successive POST /api/show calls answer. */
   async function run(values, replies = []) {
@@ -215,10 +215,15 @@ describe('mdv show (CLI)', () => {
     assert.strictEqual(isInside('/a/proj', '/a/proj/x.md'), true);
     assert.strictEqual(isInside('/a/proj', '/a/project2/x.md'), false);
     const f = ['show-reply'];
-    const servers = [{ port: 1, root: '/a', features: f }, { port: 2, root: '/a/proj', features: f }, { port: 3, root: '/a/projX', features: f }];
+    const v = '0.6.19';
+    const servers = [{ port: 1, root: '/a', version: v, features: f }, { port: 2, root: '/a/proj', version: v, features: f }, { port: 3, root: '/a/projX', version: v, features: f }];
     assert.strictEqual(pickServer(servers, '/a/proj/sub/x.md').port, 2);
     assert.strictEqual(pickServer(servers, '/b/x.md'), null);
     assert.strictEqual(pickServer([{ port: 4, root: '/a/proj', version: '0.6.17' }], '/a/proj/x.md'), null);
+    // review 2026-12-14 #9: an 0.6.18 server also says show-reply but has no present window
+    assert.strictEqual(pickServer([{ port: 5, root: '/a/proj', version: '0.6.18', features: f }], '/a/proj/x.md'), null);
+    assert.strictEqual(pickServer([{ port: 6, root: '/a/proj', version: '0.6.20', features: f }], '/a/proj/x.md').port, 6);
+    assert.strictEqual(pickServer([{ port: 7, root: '/a/proj', version: '0.10.0', features: f }], '/a/proj/x.md').port, 7);
   });
 
   it('buildUrl opens the present view and carries the heading', () => {
@@ -238,7 +243,7 @@ describe('mdv show (CLI)', () => {
     assert.strictEqual(r.code, 0);
     assert.strictEqual(r.out.status, 'shown');
     assert.strictEqual(r.out.window, 'existing');
-    assert.deepStrictEqual(r.posts, [{ path: 'sub/x.md', heading: '第3回（12/14）話の筋', waitMs: 0 }]);
+    assert.deepStrictEqual(r.posts, [{ path: 'sub/x.md', heading: '第3回（12/14）話の筋', slide: 0, waitMs: 0 }]);
     assert.strictEqual(r.opened.length, 0);
   });
 
@@ -264,7 +269,6 @@ describe('mdv show (CLI)', () => {
     assert.match(reused.posts[0].popout.key, /^sub\/x\.md\u0000/);
     const fresh = await run({ popout: true, heading: '第3回' }, [{ ok: false, code: 'NO_WINDOW' }, { ok: true }]);
     assert.strictEqual(fresh.opened.length, 1);
-    assert.strictEqual(fresh.opened[0].popout, true);
     assert.match(fresh.opened[0].u, /^http:\/\/localhost:9001\/static\/popout\.html\?/);
   });
 

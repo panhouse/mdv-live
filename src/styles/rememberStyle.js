@@ -19,9 +19,10 @@ import path from 'node:path';
 import { atomicWrite } from '../utils/atomicWrite.js';
 import { withLock } from '../concurrency/pathLock.js';
 import { projectRoot } from './autoStyle.js';
-import { findPreset, looksLikePresetName, pairedPdfOptions } from './presetDirs.js';
+import { findPreset, looksLikePresetName, pairedPdfOptions, presetDirs } from './presetDirs.js';
 
 const toPosix = (p) => p.split(path.sep).join('/');
+const realpathOr = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 
 /** `.mdv/state.json` of the project that holds `mdPath`, and the file's key in it. */
 export function memoryLocation(mdPath, opts = {}) {
@@ -29,13 +30,26 @@ export function memoryLocation(mdPath, opts = {}) {
   return { root, file: path.join(root, '.mdv', 'state.json'), key: toPosix(path.relative(root, mdPath)).normalize('NFC') };
 }
 
+/** Thrown when .mdv/state.json exists but is not a JSON object (code STATE_INVALID). */
+export class StateFileError extends Error {
+  constructor(file) {
+    super(`not valid JSON (fix or remove it; nothing was written): ${file}`);
+    this.code = 'STATE_INVALID';
+  }
+}
+
+/** The state file's object; {} if there is none. 0.6.20: a broken one throws — never read as empty and overwritten. */
 function readState(file) {
+  let text;
   try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    text = fs.readFileSync(file, 'utf-8');
   } catch {
     return {};
   }
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { throw new StateFileError(file); }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new StateFileError(file);
+  return parsed;
 }
 
 /**
@@ -44,7 +58,9 @@ function readState(file) {
  */
 export function readRememberedStyle(mdPath, opts = {}) {
   const { root, file, key } = memoryLocation(mdPath, opts);
-  const styles = readState(file).styles;
+  let state;
+  try { state = readState(file); } catch (e) { return { error: e.message, root }; }
+  const styles = state.styles;
   const value = styles && typeof styles[key] === 'string' ? styles[key] : null;
   return value ? { value, root } : null;
 }
@@ -55,7 +71,7 @@ export function readRememberedStyle(mdPath, opts = {}) {
  *          | {ok: false, error: string}}
  *   css = absolute CSS (null = built-in default)
  */
-export function resolveStyleOption(mdPath, style, { find = findPreset } = {}) {
+export function resolveStyleOption(mdPath, style, { find = findPreset, home } = {}) {
   if (style === 'default') return { ok: true, name: 'default', css: null, pdfOptions: null, preset: true };
   if (looksLikePresetName(style)) {
     const preset = find(style);
@@ -67,6 +83,14 @@ export function resolveStyleOption(mdPath, style, { find = findPreset } = {}) {
     if (!fs.statSync(css).isFile()) throw new Error();
   } catch {
     return { ok: false, error: `css file not found: ${style}` };
+  }
+  // 0.6.20: the same real-path check as the automatic choice (autoStyle.js)
+  // — a CSS outside the project or the style folders is refused, and so
+  // never remembered.
+  const allowed = [projectRoot(path.dirname(mdPath), home ? { home } : {}), ...presetDirs(home ? { home } : {})].map(realpathOr);
+  const real = realpathOr(css);
+  if (!css.toLowerCase().endsWith('.css') || !allowed.some((root) => { const rel = path.relative(root, real); return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel); })) {
+    return { ok: false, error: `css outside the project: ${style}` };
   }
   return { ok: true, name: path.basename(css, '.css'), css, pdfOptions: pairedPdfOptions(path.dirname(css), path.basename(css, '.css')), preset: false };
 }

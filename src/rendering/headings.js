@@ -24,20 +24,25 @@ function inlineText(token) {
     .trim();
 }
 
-/** @returns {{level: number, text: string, path: [number, string][]}[]} */
+/**
+ * @returns {{level: number, text: string, path: [number, string][], slide: number}[]}
+ *   slide = how many top-level `---` rules come before it (its Marp slide, 0-based)
+ */
 export function extractHeadings(content) {
   const src = blankFrontMatter(content);
   const tokens = md.parse(src, {});
   const out = [];
   const stack = [];
+  let slide = 0;
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
+    if (t.type === 'hr' && t.level === 0) slide++;
     if (t.type !== 'heading_open') continue;
     const level = Number(t.tag.slice(1));
     const text = inlineText(tokens[i + 1]);
     while (stack.length && stack[stack.length - 1][0] >= level) stack.pop();
     stack.push([level, text]);
-    out.push({ level, text, path: stack.map((x) => [...x]) });
+    out.push({ level, text, path: stack.map((x) => [...x]), slide });
   }
   return out;
 }

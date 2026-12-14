@@ -303,7 +303,14 @@ export async function runConvert({ values, positionals = [] }, { auto = false, h
     const chosen = resolveStyleOption(abs, values.style || values.css);
     if (!chosen.ok) return styleFailure(values.json, 'STYLE_NOT_FOUND', chosen.error, { input: abs });
     const content = await fs.readFile(abs, 'utf-8').catch(() => null);
-    if (content !== null && !isMarp(content)) await rememberStyle(abs, chosen);
+    if (content !== null && !isMarp(content)) {
+      try {
+        await rememberStyle(abs, chosen);
+      } catch (e) {
+        if (e.code !== 'STATE_INVALID') throw e;
+        return styleFailure(values.json, 'STATE_INVALID', e.message, { input: abs });
+      }
+    }
     styleArg = chosen.css || undefined;
     pdfOptionsPath = values['pdf-options'] || chosen.pdfOptions || undefined;
     extra.styleName = chosen.name;

@@ -10,15 +10,32 @@
  */
 
 const BLOCK = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
-const KEY_LINE = /^[A-Za-z_][\w-]*[ \t]*:(?:[ \t]|$)/;
+// A top-level mapping key: any text (Japanese too — `顧客: A社`) up to a
+// `:` followed by a space or the end of the line; not a comment, list item
+// or indented line.
+const KEY_LINE = /^(?![-#?\s])([^:]*?)[ \t]*:(?:[ \t]|$)/;
 
-/** True if `body` (the text between the two `---` lines) reads as flat YAML. */
+/**
+ * True if `body` (the text between the two `---` lines) reads as a YAML
+ * mapping (0.6.20): key lines; `#` comments; indented lines and `- ` items
+ * only under a key (a `- ` item right after a key with no value, or after
+ * another such item). So `# 予算 / - 内訳 / Total: 2000` (a heading, a
+ * list, a line) is body text, not settings.
+ */
 export function looksLikeYaml(body) {
   let keys = 0;
+  let prev = null; // 'key' | 'emptyKey' | 'item' | 'indent'
   for (const line of String(body).split(/\r?\n/)) {
     if (!line.trim()) continue;
-    if (KEY_LINE.test(line)) { keys++; continue; }
-    if (/^[ \t]+\S/.test(line) || /^-[ \t]/.test(line) || /^#/.test(line)) continue;
+    if (/^#/.test(line)) continue;
+    const key = KEY_LINE.exec(line);
+    if (key && key[1].trim()) {
+      keys++;
+      prev = /:[ \t]*$/.test(line) ? 'emptyKey' : 'key';
+      continue;
+    }
+    if (/^[ \t]+\S/.test(line) && prev) { prev = prev === 'item' ? 'item' : 'indent'; continue; }
+    if (/^-([ \t]|$)/.test(line) && (prev === 'emptyKey' || prev === 'item')) { prev = 'item'; continue; }
     return false;
   }
   return keys > 0;
@@ -49,9 +66,21 @@ export function readFrontMatter(content) {
   if (!fm) return {};
   const out = {};
   for (const line of fm.body.split(/\r?\n/)) {
-    const kv = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(line);
-    if (!kv) continue;
-    out[kv[1]] = kv[2].trim().replace(/^(['"])(.*)\1$/, '$2');
+    const kv = /^(?![-#?\s])([^:]*?)[ \t]*:(?:[ \t]+(.*))?$/.exec(line);
+    if (!kv || !kv[1].trim()) continue;
+    out[kv[1].trim()] = String(kv[2] || '').trim().replace(/^(['"])(.*)\1$/, '$2');
   }
   return out;
+}
+
+/**
+ * The text handed to md-to-pdf (0.6.20): it reads any top `---` block as
+ * front matter (gray-matter) and drops it. Make the PDF follow the screen:
+ * our front matter → blanked; a top `---` block that is body text → one
+ * leading blank line, so md-to-pdf does not take it for settings.
+ */
+export function pdfSource(content) {
+  const text = String(content || '');
+  if (matchFrontMatter(text)) return blankFrontMatter(text);
+  return /^---[ \t]*\r?\n/.test(text) ? '\n' + text : text;
 }

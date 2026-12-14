@@ -93,6 +93,10 @@ export const PdfStyleManager = {
 
     async syncDocStyle(tab) {
         const old = document.getElementById(this.docStyleId);
+        // 0.6.20: another file's CSS comes off BEFORE this file's is fetched
+        // — while it loads (or if it never does) the new document must not
+        // wear the previous one (A社's `h1::before` on B社's page).
+        if (old && (!tab || old.dataset.path !== tab.path)) old.remove();
         if (!tab || tab.fileType !== 'markdown' || tab.isMarp || this.hasPanelStyle()) {
             if (old) old.remove();
             this.docStyle = null;
@@ -130,6 +134,7 @@ export const PdfStyleManager = {
         const style = document.createElement('style');
         style.id = this.docStyleId;
         style.dataset.name = data.name || '';
+        style.dataset.path = tab.path;
         style.textContent = scoped;
         if (current) current.replaceWith(style);
         else document.head.appendChild(style);

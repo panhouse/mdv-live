@@ -48,7 +48,7 @@ test.afterAll(async () => {
 
 const deps = (extra = {}) => ({
   write: () => {},
-  discoverServers: async () => [{ port: server.port, root: (await realpath(dir)).normalize('NFC'), version: 't', features: ['show-reply'] }],
+  discoverServers: async () => [{ port: server.port, root: (await realpath(dir)).normalize('NFC'), version: '9.9.9', features: ['show-reply'] }],
   ...extra,
 });
 async function show(file, values = {}, extra = {}) {

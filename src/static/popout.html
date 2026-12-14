@@ -84,7 +84,12 @@
         const query = parsePopoutQuery(location.search);
         const path = query.path;
         let anchor = query.anchor;
-        const key = anchor ? popoutKey(path, anchor) : '';
+        // The window's identity. 0.6.20: it moves with the block (a block
+        // that became the 2nd is no longer what `--block 1` asks for — the
+        // CLI then opens a window on the current 1st).
+        let key = anchor ? popoutKey(path, anchor) : '';
+        let lastText = null; // text of the block last shown (not in the URL)
+        let ws = null;
         const body = document.getElementById('popoutBody');
         const scaleBox = document.getElementById('popoutScale');
         const dot = document.getElementById('popoutDot');
@@ -152,7 +157,7 @@
                 return;
             }
             const doc = parser.parseFromString(`<div>${html}</div>`, 'text/html');
-            const found = resolveAnchor(doc.body.firstElementChild, anchor);
+            const found = resolveAnchor(doc.body.firstElementChild, anchor, lastText);
             partStatus = found.status === 'ok' ? { status: 'ok', reason: null } : { status: 'missing', reason: found.reason };
             if (found.status !== 'ok') {
                 // Keep the last view; never swap in another part.
@@ -162,7 +167,13 @@
             }
             warning.classList.remove('on');
             anchor = found.anchor;
+            if (typeof found.text === 'string') lastText = found.text;
             history.replaceState(null, '', popoutUrl(path, anchor));
+            const newKey = popoutKey(path, anchor);
+            if (newKey !== key) {
+                key = newKey;
+                if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'hello', role: 'popout', key, ...partStatus }));
+            }
             setLabel();
 
             const y = window.scrollY;
@@ -228,7 +239,7 @@
         let retry = 0;
         function connect() {
             const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-            const ws = new WebSocket(`${protocol}//${location.host}/ws`);
+            ws = new WebSocket(`${protocol}//${location.host}/ws`);
             ws.onopen = () => {
                 retry = 0;
                 dot.classList.add('live');

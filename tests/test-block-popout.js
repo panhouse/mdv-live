@@ -9,7 +9,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 
-import { matchHeading, parsePopoutQuery, popoutKey, popoutUrl, popoutWindowSize } from '../src/static/lib/blockPopout.js';
+import { blockAnchor, matchHeading, parsePopoutQuery, popoutKey, popoutUrl, popoutWindowSize } from '../src/static/lib/blockPopout.js';
 
 const H = (path) => ({ text: path[path.length - 1][1], path });
 
@@ -18,6 +18,15 @@ describe('lib/blockPopout', () => {
     const anchor = { kind: 'section', h: [[1, '資料'], [2, '第3回（12/14）話の筋']] };
     const url = popoutUrl('a b/日本.md', anchor);
     assert.deepStrictEqual(parsePopoutQuery(url.split('?')[1]), { path: 'a b/日本.md', anchor });
+  });
+
+  it('a long block keeps the pop-out URL well under the server\'s 16 KB request limit (431 = blank window)', () => {
+    // The 271 logic tree: ~200 lines of Japanese box-drawing text (dogfood 2026-12-14).
+    const line = '│    ├─ 粗利率は、受注時の見込みから、受注後に動く（KPIツリー①〜⑨）';
+    const text = Array.from({ length: 200 }, (_, i) => `${line}${i}`).join('\n');
+    const block = { path: [[1, '第3回（12/14）話の筋']], index: 0, firstLine: line.repeat(20), count: 1, text };
+    const url = popoutUrl('04_運営/第3回_ロジックツリー.md', blockAnchor(block));
+    assert.ok(url.length < 8000, `URL is ${url.length} bytes`);
   });
 
   it('key ignores a block\'s first line / count (edits keep the same window) but not its place', () => {
