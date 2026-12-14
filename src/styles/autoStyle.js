@@ -150,9 +150,11 @@ export function styleDependencies(mdPath, picked, opts = {}) {
 /**
  * @param {string} mdPath - absolute path of the markdown file
  * @param {string} content - its text
- * @param {{home?: string, stopAt?: string, serverRoot?: string, findPreset?: typeof findPreset, remembered?: {value: string, root: string}|null}} [opts]
+ * @param {{home?: string, stopAt?: string, serverRoot?: string, findPreset?: typeof findPreset, remembered?: {value: string, root: string}|null, config?: {file: string, value: object|null}}} [opts]
  *   serverRoot = the viewer's root, also allowed to hold the CSS;
  *   remembered = use this instead of .mdv/state.json (answer before writing)
+ *   config = {file, value}: 0.6.37 — read `value` (null = no file) instead of
+ *   that mdv.config.json (`mdv style <folder>` answers before writing)
  * @returns {{css: string|null, pdfOptions: string|null, source: 'remembered'|'front-matter'|'mdv.config.json'|'default'|'undecided', candidates?: string[], error?: string, code?: 'STYLE_NOT_FOUND'|'STATE_INVALID'|'CONFIG_INVALID'|'CATALOG_INVALID'|'STYLES_UNREADABLE'}}
  */
 export function resolveAutoStyle(mdPath, content, opts = {}) {
@@ -227,12 +229,17 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
   let configPdfOptions = null;
   for (const dir of dirs) {
     const configPath = path.join(dir, 'mdv.config.json');
-    if (!isFile(configPath)) continue;
     let parsed;
-    try {
-      parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-    } catch {
-      return { css: null, pdfOptions: null, source: 'mdv.config.json', code: 'CONFIG_INVALID', error: `not valid JSON: ${configPath}` };
+    if (opts.config && path.resolve(opts.config.file) === configPath) {
+      if (!opts.config.value) continue;
+      parsed = opts.config.value;
+    } else {
+      if (!isFile(configPath)) continue;
+      try {
+        parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+      } catch {
+        return { css: null, pdfOptions: null, source: 'mdv.config.json', code: 'CONFIG_INVALID', error: `not valid JSON: ${configPath}` };
+      }
     }
     if (parsed && typeof parsed.css === 'string') {
       return withPdf(fromValue(parsed.css, dir, 'mdv.config.json'), typeof parsed.pdfOptions === 'string' ? parsed.pdfOptions : null, dir);

@@ -170,18 +170,23 @@ export function popoutKey(path, anchor) {
     return path + '\u0000' + JSON.stringify(id);
 }
 
-/** URL of the pop-out page. */
-export function popoutUrl(path, anchor) {
+/**
+ * URL of the pop-out page. 0.6.37: `sid` = the id of the server the URL was
+ * made for (`mdv show --popout --url-only`) — opened later on the same port
+ * served by another folder, the page stops (popout.html, lib/serverIdentity.js).
+ */
+export function popoutUrl(path, anchor, sid = null) {
     const params = new URLSearchParams({ path, a: JSON.stringify(anchor) });
+    if (sid) params.set('sid', sid);
     return '/static/popout.html?' + params.toString();
 }
 
-/** Parse the pop-out page's query string → {path, anchor}. */
+/** Parse the pop-out page's query string → {path, anchor, sid}. */
 export function parsePopoutQuery(search) {
     const params = new URLSearchParams(search);
     let anchor;
     try { anchor = JSON.parse(params.get('a') || 'null'); } catch { anchor = null; }
-    return { path: params.get('path') || '', anchor };
+    return { path: params.get('path') || '', anchor, sid: params.get('sid') || null };
 }
 
 /**

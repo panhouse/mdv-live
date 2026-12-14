@@ -17,7 +17,9 @@ describe('lib/blockPopout', () => {
   it('URL round-trips path and anchor', () => {
     const anchor = { kind: 'section', h: [[1, '資料'], [2, '第3回（12/14）話の筋']] };
     const url = popoutUrl('a b/日本.md', anchor);
-    assert.deepStrictEqual(parsePopoutQuery(url.split('?')[1]), { path: 'a b/日本.md', anchor });
+    assert.deepStrictEqual(parsePopoutQuery(url.split('?')[1]), { path: 'a b/日本.md', anchor, sid: null });
+    // 0.6.37: the server id of `mdv show --popout --url-only`
+    assert.strictEqual(parsePopoutQuery(popoutUrl('a.md', anchor, 'abc').split('?')[1]).sid, 'abc');
   });
 
   it('a long block keeps the pop-out URL well under the server\'s 16 KB request limit (431 = blank window)', () => {

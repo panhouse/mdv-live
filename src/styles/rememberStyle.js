@@ -53,6 +53,17 @@ function refuseLinkedProject(root) {
   throw err;
 }
 
+/**
+ * 0.6.37: throws OUTSIDE_PROJECT when remembering a style for `mdPath` (the
+ * path as the caller was given it, before links are resolved) would write
+ * through a linked project folder — the same check rememberStyle makes.
+ * `mdv show --style` resolves the file's real path before it writes, so it
+ * asks this first with the path it was given.
+ */
+export function checkRememberWritable(mdPath, opts = {}) {
+  refuseLinkedProject(memoryLocation(mdPath, opts).root);
+}
+
 /** The state file's object; {} if there is none. 0.6.20: a broken one throws — never read as empty and overwritten. */
 function readState(file) {
   // 0.6.28: a .mdv (or state.json) that is a link may be another project's
@@ -183,15 +194,20 @@ export async function forgetStyle(mdPath, opts = {}) {
  * @param {string} content - the file's text
  * @param {{ok: true, name: string, css: string|null, preset: boolean}} chosen - from resolveStyleOption
  * @param {object} [opts] - resolveAutoStyle options (home, findPreset, serverRoot ...)
+ * @param {(picked: ReturnType<typeof resolveAutoStyle>) => void} [beforeWrite] - 0.6.37: runs
+ *   on a non-failing answer before anything is written; a throw writes nothing
  * @returns {Promise<{picked: ReturnType<typeof resolveAutoStyle>, effective: boolean}>} nothing is written when picked.error
  */
-export async function rememberAndResolve(mdPath, content, chosen, opts = {}) {
+export async function rememberAndResolve(mdPath, content, chosen, opts = {}, beforeWrite = null) {
   // 0.6.34: answer first ("what if it were remembered"), write only when
   // that answer is not a failure — a failed call used to change state.json.
   const homeOpt = opts.home ? { home: opts.home } : {};
   const { root } = memoryLocation(mdPath, homeOpt);
   const picked = resolveAutoStyle(mdPath, content, { ...opts, remembered: { value: memoryValue(chosen, root), root } });
-  if (!picked.error) await rememberStyle(mdPath, chosen, homeOpt);
+  if (!picked.error) {
+    if (beforeWrite) beforeWrite(picked);
+    await rememberStyle(mdPath, chosen, homeOpt);
+  }
   // a Marp deck wears its own theme on screen and in the PDF
   return { picked, effective: !picked.error && picked.source === 'remembered' && !isMarp(content) };
 }

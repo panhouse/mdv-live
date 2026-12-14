@@ -14,6 +14,7 @@
  * flags or defaults.
  */
 
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -94,6 +95,33 @@ export class ConfigFileError extends Error {
   }
 }
 
+/** The object in a mdv.config.json's text ({} for none = null); a broken one throws ConfigFileError. */
+function parseConfigText(raw, file) {
+  if (raw === null) return {};
+  let config;
+  try { config = JSON.parse(raw); } catch { throw new ConfigFileError(file); }
+  if (!config || typeof config !== 'object' || Array.isArray(config)) throw new ConfigFileError(file);
+  return config;
+}
+
+/**
+ * What updateConfig(dir, mutate) would leave (0.6.37 — `mdv style <folder>`
+ * checks the answer BEFORE writing): the object, or null when the file
+ * would be removed (left empty). Writes nothing; a broken file throws
+ * ConfigFileError.
+ * @returns {Record<string, unknown>|null}
+ */
+export function previewConfig(dir, mutate) {
+  const file = path.join(dir, CONFIG_FILENAME);
+  let raw = null;
+  try { raw = fsSync.readFileSync(file, 'utf-8'); } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+  }
+  const config = parseConfigText(raw, file);
+  mutate(config);
+  return Object.keys(config).length ? config : null;
+}
+
 /**
  * Change `mdv.config.json` in `dir` (0.6.28, `mdv style <folder>`): read
  * it, let `mutate(obj)` change the object, write it back atomically. Every
@@ -116,11 +144,7 @@ export async function updateConfig(dir, mutate) {
     } catch (err) {
       if (err.code !== 'ENOENT') throw err;
     }
-    let config = {};
-    if (raw !== null) {
-      try { config = JSON.parse(raw); } catch { throw new ConfigFileError(file); }
-      if (!config || typeof config !== 'object' || Array.isArray(config)) throw new ConfigFileError(file);
-    }
+    const config = parseConfigText(raw, file);
     const before = JSON.stringify(config);
     mutate(config);
     if (raw !== null && JSON.stringify(config) === before) return { file, config, removed: false, changed: false };

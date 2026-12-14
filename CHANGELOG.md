@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.37] - 2026-12-14
+
+### Fixed
+
+- 0.7.0 の前の最後の点検の6件（別の案件を出す・失敗しながら書く・案内どおりで失敗する）。`mdv show --popout --url-only` が返した URL を後から開くと（初めの表示・再読み込み）、同じ番号に立った別のフォルダの mdv の同じ名前のファイルが出ていた → URL に発行したサーバーの印（`sid`）を入れ、開いた先のサーバーと違えば何も読まずに「接続先が変わりました」で止まる。`mdv style <フォルダ> --unset`（と `<名前>`）が `STYLE_NOT_FOUND` を返しながら `mdv.config.json` を消す・書き換えていた → 書いた後の答えを先に出し、失敗なら何も書かない。案件フォルダへのリンク越しの `mdv show --style` が、リンク先（別の案件）の `.mdv/state.json` を書いていた → `mdv style` と同じく、渡されたままのパスで判定して `OUTSIDE_PROJECT`。スタイルの置き場の `styles.json` が壊れていて `mdv style <md> <CSS>`（と `--unset`）が `CATALOG_INVALID` で失敗しても、`.mdv/state.json` は書き換わっていた → 失敗なら何も書かない。同じ見出しが2つある時、その下のコードブロックの `--popout --block n`（`--url-only` も）が開けない URL で成功を返していた → 別ウィンドウはブロックを見出しの道筋で探すため指せない＝`HEADING_AMBIGUOUS` で失敗を返す（URL の形は変えない）。`docs/agent.md` の `NO_WINDOW` の直し方に従うと `USAGE` になっていた → `--block`・`--url-only` も外すと書く。
+
 ## [0.6.36] - 2026-12-14
 
 ### Added
