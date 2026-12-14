@@ -84,6 +84,9 @@ function atLeast(version, min) {
 export const SHOW_FEATURE = 'show-reply';
 const PROBE_TIMEOUT_MS = 800;
 const START_TIMEOUT_MS = 15000;
+// 0.6.43: how long a show that started a server waits for its watcher's
+// first scan (/api/info `watching`); past it, show answers watchReady:false
+const WATCH_READY_TIMEOUT_MS = 10000;
 const OPEN_WAIT_MS = 20000;
 const BIN_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'mdv.js');
 
@@ -201,6 +204,26 @@ async function freePortFrom(servers, startPort, probe) {
   return { denied };
 }
 
+/**
+ * 0.6.43: wait (at most WATCH_READY_TIMEOUT_MS) until a server we just
+ * started says its file watcher finished the first scan — an edit before
+ * that never reaches the window. On a huge folder the scan outlasts this;
+ * then show answers anyway, with watchReady:false.
+ */
+async function waitWatching(port) {
+  const deadline = Date.now() + WATCH_READY_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    try {
+      const { status, body } = await fetchJson(`http://127.0.0.1:${port}/api/info`);
+      if (status === 200 && body && body.watching === true) return true;
+    } catch {
+      // busy scanning — ask again
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return false;
+}
+
 async function startServer(root, servers, deps = {}) {
   const { portStatus } = await import('./registry.js');
   const { port, denied } = await freePortFrom(servers, DEFAULT_PORT, deps.probePort || portStatus);
@@ -220,7 +243,8 @@ async function startServer(root, servers, deps = {}) {
     try {
       const { status, body } = await fetchJson(`http://127.0.0.1:${port}/api/info`);
       if (status === 200 && body && realpathOrResolve(body.rootPath) === root) {
-        return { port, root, version: body.version, started: true, pid: child.pid, serverId: body.serverId || null };
+        const watchReady = body.watching === true || await waitWatching(port);
+        return { port, root, version: body.version, started: true, pid: child.pid, serverId: body.serverId || null, watchReady };
       }
     } catch {
       // not up yet
@@ -434,6 +458,9 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
     // 0.6.37: kept for the pop-out URL only (not in the JSON answer)
     const serverId = server.serverId || null;
     delete server.serverId;
+    // 0.6.43: a started server only — top-level in the answer
+    const watchReady = server.started ? server.watchReady !== false : null;
+    delete server.watchReady;
 
     // 0.6.19: remembered in the project's .mdv/state.json — the .md is
     // never written (an agent's next Edit would fail on a changed file).
@@ -473,6 +500,7 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
       styleReason: effective ? 'option' : style.source,
       server,
     };
+    if (watchReady !== null) result.watchReady = watchReady;
     if (chosen) result.effective = effective;
     if (warning) result.warning = warning;
     if (style.css) result.css = style.css;

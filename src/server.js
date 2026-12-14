@@ -67,7 +67,10 @@ function setupApiRoutes(app, options) {
       // when it reuses a server that looks elsewhere than the CLI does
       styleDirs: presetDirs(),
       // 0.6.33: which folder this server is (the windows' guard, src/websocket.js)
-      serverId: app.locals.serverId
+      serverId: app.locals.serverId,
+      // 0.6.43: the file watcher's first scan is done (a write before it is
+      // never reported) — `mdv show` waits for this on a server it started
+      watching: app.locals.watching === true
     });
   });
 
@@ -154,6 +157,18 @@ export function createMdvServer(options) {
 
   const wss = setupWebSocket(server, { serverId: app.locals.serverId });
   const watcher = setupWatcher(app.locals.rootDir, wss, { depth, journal: app.locals.changeJournal });
+  // 0.6.43: resolves once chokidar's initial scan is done. Before that a
+  // write to a file the scan has not reached yet is never reported (the
+  // watcher only hears changes to what it already watches). listen() does
+  // not wait for it — on a large root the scan takes minutes — but anything
+  // that writes right after start() and expects file_update must await it.
+  // 0.6.43: also told in /api/info (`watching`) — `mdv show` that started
+  // this server waits for it, so an agent's edit right after show is seen.
+  app.locals.watching = false;
+  const watching = new Promise((resolve) => watcher.once('ready', () => {
+    app.locals.watching = true;
+    resolve();
+  }));
 
   // 0.6.29: open windows follow a style change (.mdv/state.json,
   // mdv.config.json, the CSS) without redrawing the document.
@@ -195,7 +210,7 @@ export function createMdvServer(options) {
     });
   }
 
-  return { app, server, watcher, wss, port, start, stop };
+  return { app, server, watcher, watching, wss, port, start, stop };
 }
 
 export default createMdvServer;
