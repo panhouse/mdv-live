@@ -7,6 +7,7 @@ import './lib/apiClient.js';
 import './lib/saveQueue.js';
 import './lib/tabRegistry.js';
 import { state } from './modules/state.js';
+import { jumpToHeading } from './modules/headingJump.js';
 import { elements } from './modules/dom.js';
 import {
     saveScrollPosition,
@@ -310,6 +311,9 @@ async function init() {
     // パスベースURL: /README.md → path = "README.md"
     // ?path= も後方互換で対応
     let initialPath = decodeURIComponent(window.location.pathname).replace(/^\//, '');
+    // 0.6.18: `?heading=` (the URL `mdv show --heading` prints). Read now:
+    // TabManager.open() rewrites the URL (updateUrlPath) and drops the query.
+    const initialHeading = new URLSearchParams(window.location.search).get('heading');
     if (!initialPath) {
         initialPath = new URLSearchParams(window.location.search).get('path') || '';
     }
@@ -321,6 +325,7 @@ async function init() {
 
         if (!isDirectoryPath) {
             await TabManager.open(cleanPath);
+            if (initialHeading) jumpToHeading(initialHeading);
         }
     }
 

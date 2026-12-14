@@ -158,6 +158,22 @@ mdv convert \
 
 `src/styles/report.example.css` と `src/styles/report.pdf-options.example.json` はサンプルです。必要に応じて任意の CSS / JSON ファイルを指定してください。
 
+#### `mdv show` / `mdv pdf`（スクリプト・AI エージェント向けの入口, 0.6.18）
+
+```bash
+mdv show 02_議事録/2026-12-14.md --heading 話の筋   # 今あるウィンドウにタブで出して見出しへ飛ぶ
+# SHOWN http://localhost:8642/?path=...&heading=... window=existing server=8642 (reused)
+mdv pdf 04_提案/提案.md --json                      # ファイルが求める CSS で PDF。結果は1行の JSON
+```
+
+- `mdv show <file>`：そのファイルを含むフォルダで動いている mdv を探して使う（無ければ裏で1つ起動）。
+  開いているウィンドウにタブとして出し、`--heading` の見出しへ飛ぶ。ウィンドウが無ければ URL を背面で開く。
+  サーバーを止めたり立て直したりしない。`--json` で `{url, server, window, style, styleSource, ...}`。
+- `mdv pdf <file>`：CSS は ①`--style` ②前文（front matter）の `css:`（プリセット名か md からの相対パス。`pdf-options:` も可）
+  ③近くの `mdv.config.json` ④近くの `styles/` に CSS が**1つだけ**ある時はそれ ⑤既定、の順に決まる。
+  `styles/` に複数ある時は選ばず、`--json` の `styleCandidates` に並べる。
+- `mdv show` / `mdv pdf` を引数なしで打ち、同名のフォルダがある時は、従来どおりそのフォルダを表示する。
+
 #### プリセット名・`--json`（スクリプト・AI エージェント向け, 0.6.18）
 
 - 入力は `-i` でも第1引数でもよい（`mdv convert doc.md`）。`--css` は `--style` の別名。
@@ -391,6 +407,12 @@ Marp ファイルを開いた状態で **`P` キー** を押すと、別ウィ�
 - **View 切替 / タブ切替 / 別ファイル open** 時に **flush + await** — 保存完了するまで遷移しません
 - **保存失敗時** (ネットワーク断など) はエディタを閉じず Edit モードに留まります。`Error: ...` が表示されたらリトライしてください
 - **Discard-on-close** (✕ で未保存タブを閉じる): 確認ダイアログが出ます。サーバーが既にリクエストを受信した直後の race window では、その時点までの内容がファイルに残る可能性があります（ダイアログに注記あり）
+
+## 別ウィンドウに取り出す（0.6.18）
+
+コードブロック（罫線の図など）や見出しにマウスを乗せると右上／見出しの横に小さなボタンが出ます。
+押すと、そのブロックだけ／その見出しの節（次の同じ深さの見出しまで）だけを別ウィンドウで開き、元のファイルが変わると追従します。
+開いているファイルが1つの時は、上のタブの帯を出しません（2つ目を開くと出ます）。
 
 ## Keyboard Shortcuts
 

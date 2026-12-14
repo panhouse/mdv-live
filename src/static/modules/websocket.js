@@ -48,6 +48,7 @@
  * branch.
  */
 import { state } from './state.js';
+import { jumpToHeading } from './headingJump.js';
 import { elements } from './dom.js';
 import { saveScrollPosition, restoreScrollPosition } from './utils.js';
 import { FileTreeManager } from './fileTree.js';
@@ -98,6 +99,9 @@ export const WebSocketManager = {
         state.ws.onopen = async () => {
             elements.statusDot.classList.remove('disconnected');
             elements.statusText.textContent = 'Connected';
+            // 0.6.18: announce as a main viewer window so `mdv show`
+            // (POST /api/show) can reach this window (pop-outs don't).
+            state.ws.send(JSON.stringify({ type: 'hello', role: 'viewer' }));
             if (state.activeTabIndex >= 0) {
                 this.watchFile(state.tabs[state.activeTabIndex].path);
                 // 再接続時に最新データを取得
@@ -114,6 +118,12 @@ export const WebSocketManager = {
                 // emit hundreds of tree_update frames. Schedule a single
                 // refresh instead of refreshing once per frame.
                 FileTreeManager.scheduleRefresh();
+            } else if (data.type === 'show' && typeof data.path === 'string') {
+                // `mdv show <file> [--heading]` (src/api/show.js): open the
+                // file as a tab in THIS window and scroll to the heading.
+                await FileTreeManager.expandToPath(data.path);
+                await window.MDV.openFile(data.path);
+                if (data.heading) jumpToHeading(data.heading);
             } else if (data.type === 'files_changed') {
                 // Broadcast to every client (no watch/active-tab gate,
                 // unlike file_update above) — see this module's docstring.

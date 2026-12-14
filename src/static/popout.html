@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MDV - ブロック</title>
+    <title>MDV - 取り出し</title>
     <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
     <link id="hljs-theme" rel="stylesheet" href="/static/vendor/highlight/github.min.css">
     <link rel="stylesheet" href="/static/styles.css">
@@ -16,9 +16,10 @@
         })();
     </script>
     <script src="/static/vendor/highlight.min.js"></script>
+    <script src="/static/vendor/mermaid.min.js"></script>
     <style>
         /* styles.css is the main app's sheet (body: 100vh/overflow hidden);
-           this window is a plain scrolling page around one block. */
+           this window is a plain scrolling page around one part. */
         body { height: auto; min-height: 100vh; overflow: auto; }
         .popout-header {
             position: sticky; top: 0; z-index: 1;
@@ -33,10 +34,25 @@
         .popout-header .spacer { flex: 1; }
         .popout-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); flex: none; }
         .popout-dot.live { background: #3fb950; }
+        .popout-fit {
+            font-size: 12px; padding: 2px 8px; cursor: pointer;
+            color: var(--text-secondary); background: var(--bg-primary);
+            border: 1px solid var(--border); border-radius: 5px;
+        }
+        .popout-fit[aria-pressed="true"] { color: var(--text-primary); border-color: var(--text-muted); }
+        .popout-warning {
+            display: none;
+            padding: 6px 14px; font-size: 12px;
+            color: #8a5a00; background: #fff4d6; border-bottom: 1px solid #f0d58a;
+        }
+        [data-theme="dark"] .popout-warning { color: #f9e2af; background: #3a3320; border-color: #6b5b2a; }
+        .popout-warning.on { display: block; }
         .popout-body { padding: 14px; }
         .popout-body.markdown-body { max-width: none; }
-        .popout-body pre { margin: 0; }
-        .popout-missing { padding: 24px; color: var(--text-muted); }
+        .popout-body > .pre-only { margin: 0; }
+        .popout-body > :first-child { margin-top: 0; }
+        /* Fit: shrink wide content (box-drawing trees) to the window width. */
+        .popout-scale { transform-origin: top left; }
     </style>
 </head>
 <body>
@@ -45,62 +61,137 @@
         <span class="name" id="popoutName"></span>
         <span class="spacer"></span>
         <span id="popoutStatus"></span>
+        <button type="button" class="popout-fit" id="popoutFit" aria-pressed="false" title="横に長い中身をウィンドウの幅に合わせて縮める">幅に合わせる</button>
     </div>
-    <div class="popout-body markdown-body" id="popoutBody"></div>
+    <div class="popout-warning" id="popoutWarning" role="status"></div>
+    <div class="popout-body markdown-body" id="popoutBody"><div class="popout-scale" id="popoutScale"></div></div>
 
     <script type="module">
-        // 0.6.18: one code block of a markdown file in its own window
-        // (opened by modules/popoutButtons.js). Block numbering rule and
-        // the block picker are shared with the main window via
-        // lib/blockPopout.js. Follows the file over its own WebSocket
-        // `watch` (the same server-pushed file_update the main window
-        // gets), so it keeps updating even after the main window closes.
-        import { pickBlock } from '/static/lib/blockPopout.js';
-        import { HLJS_THEMES } from '/static/modules/constants.js';
+        // 0.6.18: one code block or one heading's section of a markdown
+        // file in its own window (opened by modules/popoutButtons.js or
+        // `mdv show --popout`). The part is found again on every update by
+        // its anchor (heading path / section-local block — lib/blockPopout.js),
+        // never by a document-wide index. If it can no longer be found the
+        // window KEEPS the last view and says so; it never shows another
+        // part. Follows the file over its own WebSocket `watch`, so it keeps
+        // updating after the main window closes; announces itself as a
+        // pop-out (`hello`, role 'popout', key) so `mdv show --popout` reuses
+        // this window instead of opening another.
+        import { parsePopoutQuery, popoutKey, popoutUrl, resolveAnchor } from '/static/lib/blockPopout.js';
+        import { HLJS_THEMES, MERMAID_THEMES } from '/static/modules/constants.js';
 
-        const params = new URLSearchParams(location.search);
-        const path = params.get('path') || '';
-        const index = Number.parseInt(params.get('block') || '', 10);
+        const query = parsePopoutQuery(location.search);
+        const path = query.path;
+        let anchor = query.anchor;
+        const key = anchor ? popoutKey(path, anchor) : '';
         const body = document.getElementById('popoutBody');
+        const scaleBox = document.getElementById('popoutScale');
         const dot = document.getElementById('popoutDot');
         const statusEl = document.getElementById('popoutStatus');
+        const warning = document.getElementById('popoutWarning');
+        const fitBtn = document.getElementById('popoutFit');
+        const nameEl = document.getElementById('popoutName');
         const parser = new DOMParser();
         const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
         document.getElementById('hljs-theme').href = HLJS_THEMES[theme];
+        if (window.mermaid) {
+            window.mermaid.initialize({ startOnLoad: false, theme: MERMAID_THEMES[theme].theme, themeVariables: MERMAID_THEMES[theme].variables });
+        }
 
         const fileName = path.split('/').pop();
-        document.getElementById('popoutName').textContent = `${path}  ·  ブロック ${index + 1}`;
-        document.title = `${fileName} ブロック ${index + 1} - MDV`;
+        const label = () => {
+            if (!anchor) return '';
+            const heading = anchor.h.length ? anchor.h[anchor.h.length - 1][1] : '（見出しの前）';
+            return anchor.kind === 'section' ? heading : `${heading} のコードブロック ${anchor.b + 1}`;
+        };
+        const setLabel = () => {
+            nameEl.textContent = `${path}  ·  ${label()}`;
+            document.title = `${label()} - ${fileName} - MDV`;
+        };
+        setLabel();
 
-        function show(html) {
-            const pre = pickBlock(html, index, parser);
-            if (!pre) {
-                body.innerHTML = '';
-                const p = document.createElement('p');
-                p.className = 'popout-missing';
-                p.textContent = 'このブロックは元のファイルにもうありません。';
-                body.appendChild(p);
+        // ---- fit to width -------------------------------------------------
+        let fit = localStorage.getItem('mdv-popout-fit') === '1';
+        function applyFit() {
+            fitBtn.setAttribute('aria-pressed', String(fit));
+            scaleBox.style.transform = '';
+            scaleBox.style.width = '';
+            body.style.height = '';
+            if (!fit) return;
+            const avail = body.clientWidth - 28;
+            const natural = Math.max(scaleBox.scrollWidth, ...[...scaleBox.querySelectorAll('pre')].map((p) => p.scrollWidth + 34));
+            if (natural <= avail) return;
+            const s = avail / natural;
+            scaleBox.style.width = natural + 'px';
+            scaleBox.style.transform = `scale(${s})`;
+            body.style.height = (scaleBox.scrollHeight * s + 28) + 'px';
+        }
+        fitBtn.addEventListener('click', () => {
+            fit = !fit;
+            localStorage.setItem('mdv-popout-fit', fit ? '1' : '0');
+            applyFit();
+        });
+        window.addEventListener('resize', applyFit);
+
+        // ---- render ---------------------------------------------------------
+        let renderSeq = 0;
+        let shownOnce = false;
+        async function show(html) {
+            const seq = ++renderSeq;
+            if (!anchor) {
+                warning.textContent = 'URL が壊れています（取り出す場所が分かりません）。';
+                warning.classList.add('on');
                 return;
             }
+            const doc = parser.parseFromString(`<div>${html}</div>`, 'text/html');
+            const found = resolveAnchor(doc.body.firstElementChild, anchor);
+            if (found.status !== 'ok') {
+                // Keep the last view; never swap in another part.
+                warning.textContent = `${found.reason}。最後に表示した内容のままです（${new Date().toLocaleTimeString('ja-JP')}）。`;
+                warning.classList.add('on');
+                return;
+            }
+            warning.classList.remove('on');
+            anchor = found.anchor;
+            history.replaceState(null, '', popoutUrl(path, anchor));
+            setLabel();
+
             const y = window.scrollY;
             const x = window.scrollX;
-            body.replaceChildren(document.importNode(pre, true));
-            body.querySelectorAll('pre code').forEach((el) => {
+            scaleBox.replaceChildren(...found.nodes.map((n) => document.importNode(n, true)));
+            if (anchor.kind === 'block') scaleBox.firstElementChild.classList.add('pre-only');
+            scaleBox.querySelectorAll('pre code:not(.language-mermaid)').forEach((el) => {
                 if (window.hljs) window.hljs.highlightElement(el);
             });
-            window.scrollTo(x, y);
-            const now = new Date();
-            statusEl.textContent = `更新 ${now.toLocaleTimeString('ja-JP')}`;
+            const mermaids = [...scaleBox.querySelectorAll('code.language-mermaid')];
+            for (let i = 0; i < mermaids.length && window.mermaid; i++) {
+                try {
+                    const { svg } = await window.mermaid.render(`popout-mermaid-${seq}-${i}`, mermaids[i].textContent);
+                    if (seq !== renderSeq) return; // a newer update already replaced the body
+                    const div = document.createElement('div');
+                    div.className = 'mermaid';
+                    div.innerHTML = svg;
+                    mermaids[i].parentElement.replaceWith(div);
+                } catch (e) {
+                    console.error('Mermaid error:', e);
+                }
+            }
+            applyFit();
+            if (shownOnce) window.scrollTo(x, y);
+            shownOnce = true;
+            statusEl.textContent = `更新 ${new Date().toLocaleTimeString('ja-JP')}`;
+            body.dataset.rendered = String(seq);
         }
 
         async function load() {
             const res = await fetch('/api/file?path=' + encodeURIComponent(path));
             const data = await res.json();
             if (!res.ok || typeof data.content !== 'string') {
-                statusEl.textContent = data.error || '読み込めませんでした';
+                warning.textContent = data.error || '読み込めませんでした';
+                warning.classList.add('on');
                 return;
             }
-            show(data.content);
+            await show(data.content);
         }
 
         let retry = 0;
@@ -111,6 +202,7 @@
                 retry = 0;
                 dot.classList.add('live');
                 ws.send(JSON.stringify({ type: 'watch', path }));
+                ws.send(JSON.stringify({ type: 'hello', role: 'popout', key }));
                 // Anything written while we were disconnected.
                 load();
             };
@@ -119,6 +211,9 @@
                 try { data = JSON.parse(event.data); } catch { return; }
                 if (data.type === 'file_update' && data.path === path && typeof data.content === 'string') {
                     show(data.content);
+                } else if (data.type === 'popout_focus') {
+                    window.focus();
+                    ws.send(JSON.stringify({ type: 'show_result', requestId: data.requestId, ok: true, view: 'popout' }));
                 }
             };
             ws.onclose = () => {
@@ -128,6 +223,7 @@
             };
         }
 
+        fitBtn.setAttribute('aria-pressed', String(fit));
         connect();
     </script>
 </body>

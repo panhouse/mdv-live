@@ -38,7 +38,8 @@ src/
 │   ├── registry.js        #   subcommand table + dispatch (OCP: new command
 │   │                      #   = new table entry, main() never changes)
 │   ├── config.js          #   mdv.config.json loader
-│   ├── convert.js         #   `mdv convert` (md/Marp → PDF)
+│   ├── convert.js         #   `mdv convert` / `mdv pdf` (md/Marp → PDF, --json)
+│   ├── show.js            #   `mdv show <file> [--heading]` (reuse server+window, --json)
 │   ├── resolveTarget.js   #   positional path arg → { rootDir, initialFile }
 │   ├── serverRegistry.js  #   `mdv -l` / `mdv -k` (lsof/ps/kill wrappers)
 │   └── errors.js          #   UsageError — throw, never process.exit()
@@ -56,6 +57,7 @@ src/
 │   ├── pdf.js                # POST /api/pdf/export
 │   ├── diff.js                # GET /api/diff (change-tracking line diff; read-only, no Origin guard)
 │   ├── search.js              # GET /api/search (full-text search; read-only, no Origin guard)
+│   ├── show.js                # POST /api/show (open a file in the open viewer windows; Origin-guarded)
 │   ├── marpNote.js           # /api/marp/decks/:path routing (orchestration only)
 │   ├── marpNote/
 │   │   ├── guards.js         #   Content-Type / If-Match / slide-index / note validation

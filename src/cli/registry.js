@@ -22,7 +22,10 @@ import open from 'open';
 import { createMdvServer } from '../server.js';
 import { DEFAULT_DEPTH, DEFAULT_PORT } from '../config/constants.js';
 import { getVersion } from '../utils/version.js';
-import { CONVERT_OPTIONS, runConvert, showConvertHelp } from './convert.js';
+import { existsSync } from 'node:fs';
+
+import { CONVERT_OPTIONS, runConvert, runPdf, showConvertHelp, showPdfHelp } from './convert.js';
+import { SHOW_OPTIONS, runShow, showShowHelp } from './show.js';
 import { loadConfig } from './config.js';
 import { UsageError } from './errors.js';
 import { resolveTargetPath } from './resolveTarget.js';
@@ -51,6 +54,10 @@ MDV - Markdown Viewer with file tree + live preview + Marp support
 Usage: mdv [options] [path]
        mdv convert <file.md> [-o file.pdf] [--style <preset|file.css>] [--json]
        mdv convert --list-styles [--json]   List CSS presets (name, css, paired pdf-options)
+
+For scripts / AI agents (one line out, --json for a JSON line):
+       mdv show <file> [--heading <text>] [--json]   Show the file in the window you already have
+       mdv pdf <file> [-o out.pdf] [--json]          PDF with the CSS the file asks for (see mdv pdf -h)
 
 Arguments:
   path                Directory or file path to view (default: current directory)
@@ -214,6 +221,23 @@ export const commands = {
     help: showConvertHelp,
     run: runConvert,
   },
+  // 0.6.18: agent-friendly entry points (see src/cli/show.js, convert.js runPdf).
+  show: {
+    options: SHOW_OPTIONS,
+    allowPositionals: true,
+    strict: true,
+    shadowable: true,
+    help: showShowHelp,
+    run: runShow,
+  },
+  pdf: {
+    options: CONVERT_OPTIONS,
+    allowPositionals: true,
+    strict: true,
+    shadowable: true,
+    help: showPdfHelp,
+    run: runPdf,
+  },
 };
 
 /** The command used when argv[0] doesn't match any key in `commands`. */
@@ -247,17 +271,24 @@ export function parseCommandArgs(command, argv) {
 
 /**
  * Resolve argv[0] to a command + the remaining argv for that command.
- * Only `convert` is a recognized subcommand name; anything else (including
- * flags, a bare path, or a directory that happens to be named "convert" —
- * unchanged from the CLI's pre-existing behavior) falls through to the
- * default viewer command with the full argv.
+ * `convert`, `show` and `pdf` are the recognized subcommand names; anything
+ * else (flags, a bare path) falls through to the default viewer command
+ * with the full argv. A directory named "convert" is still taken as the
+ * subcommand (pre-existing behavior); `show`/`pdf` are `shadowable` — with
+ * no further args and an existing path of that name, they view the path.
  *
  * @param {string[]} argv
  * @returns {{command: object, argv: string[]}}
  */
-export function resolveCommand(argv) {
+export function resolveCommand(argv, { exists = existsSync } = {}) {
   const [maybeName, ...rest] = argv;
   if (Object.hasOwn(commands, maybeName)) {
+    // `mdv show` / `mdv pdf` with nothing after them, when a folder or file
+    // of that name is right here, keeps meaning "view that path" (what it
+    // meant before 0.6.18 added these subcommands).
+    if (commands[maybeName].shadowable && rest.length === 0 && exists(maybeName)) {
+      return { command: defaultCommand, argv };
+    }
     return { command: commands[maybeName], argv: rest };
   }
   return { command: defaultCommand, argv };

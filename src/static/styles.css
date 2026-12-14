@@ -631,6 +631,27 @@ body.sidebar-dragging .main {
 .pre-popout-wrap:hover .block-popout-btn,
 .block-popout-btn:focus-visible { opacity: 1; }
 .block-popout-btn:hover { color: var(--text-primary); }
+.section-popout-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-left: 8px;
+    padding: 0;
+    vertical-align: middle;
+    color: var(--text-muted);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.12s;
+}
+.section-popout-btn svg { width: 14px; height: 14px; }
+.has-section-popout:hover .section-popout-btn,
+.section-popout-btn:focus-visible { opacity: 1; }
+.section-popout-btn:hover { color: var(--text-primary); border-color: var(--border); }
 
 .markdown-body table { margin-bottom: 16px; border-collapse: collapse; width: 100%; }
 .markdown-body table th, .markdown-body table td { padding: 8px 16px; border: 1px solid var(--border); }
@@ -1291,7 +1312,7 @@ li.diff-removed-inline { list-style: none; }
         padding: 0 !important;
     }
 
-    .sidebar, .resize-handle, .toolbar, .tab-bar, .pdf-style-panel, .block-popout-btn {
+    .sidebar, .resize-handle, .toolbar, .tab-bar, .pdf-style-panel, .block-popout-btn, .section-popout-btn {
         display: none !important;
     }
 

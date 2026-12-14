@@ -137,14 +137,14 @@ describe('Source-line mapping (data-source-line)', () => {
     ].join('\n');
     const html = renderMarkdown(src);
 
-    it('tags the synthetic yaml fence at the frontmatter start line (1)', () => {
-      assert.ok(html.includes('<pre><code data-source-line="1" class="language-yaml">'));
+    it('does not show the front matter (0.6.18: settings, not content — it used to print as a yaml block)', () => {
+      assert.ok(!html.includes('language-yaml'));
+      assert.ok(!html.includes('author: Me'));
     });
 
     it('tags content after the frontmatter block at its correct RAW line, not the shifted one', () => {
-      // The frontmatter+blank-line block collapses from 5 raw lines to 4
-      // rendered lines; without shift-correction "# Content" would be
-      // mis-tagged 5 instead of 6.
+      // The front matter is blanked line-for-line, so later lines keep
+      // their raw numbers.
       assert.ok(html.includes('<h1 data-source-line="6">Content</h1>'));
       assert.ok(html.includes('<p data-source-line="8">Second para</p>'));
     });

@@ -183,7 +183,10 @@ describe('Markdown Rendering', () => {
         '# Content'
       ].join('\n');
       const data = await createAndFetch('frontmatter.md', content);
-      assert.ok(data.content.includes('language-yaml') || data.content.includes('title'));
+      // 0.6.18: front matter is settings, not content — hidden from the view.
+      assert.ok(!data.content.includes('language-yaml'));
+      assert.ok(!data.content.includes('author: Me'));
+      assert.ok(data.content.includes('Content'));
     });
   });
 

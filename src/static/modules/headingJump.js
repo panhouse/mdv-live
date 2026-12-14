@@ -1,0 +1,38 @@
+/**
+ * MDV - Jump to a heading by its text (0.6.18, `mdv show --heading`).
+ *
+ * Used by the WebSocket `show` message (modules/websocket.js) and the
+ * initial `?heading=` query (app.js). Exact text match first, then the
+ * first heading that contains the text — so `--heading 話の筋` finds
+ * 「第3回（12/14）話の筋」 too.
+ */
+import { elements } from './dom.js';
+import { HEADING_SELECTOR } from '../lib/blockPopout.js';
+
+export function findHeading(root, text) {
+    const wanted = String(text || '').trim();
+    if (!wanted) return null;
+    const headings = [...root.querySelectorAll(HEADING_SELECTOR)];
+    return headings.find((h) => h.textContent.trim() === wanted)
+        || headings.find((h) => h.textContent.includes(wanted))
+        || null;
+}
+
+/**
+ * Scroll the open document to the heading. Deferred one task: opening or
+ * switching a tab restores the tab's saved scrollTop in a setTimeout(0)
+ * (modules/tabs.js renderActive), which would otherwise undo this jump.
+ * @returns {Promise<boolean>} whether the heading was found
+ */
+export function jumpToHeading(text) {
+    return new Promise((resolve) => {
+        setTimeout(() => {
+            const heading = findHeading(elements.content, text);
+            if (!heading) return resolve(false);
+            heading.scrollIntoView({ block: 'start' });
+            heading.classList.add('search-jump-flash');
+            setTimeout(() => heading.classList.remove('search-jump-flash'), 1500);
+            resolve(true);
+        }, 0);
+    });
+}

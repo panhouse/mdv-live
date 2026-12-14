@@ -19,6 +19,7 @@ import { isMarp } from '../rendering/markdown.js';
 import { exportMarkdownPdf, exportMarpPdf } from '../services/pdf.js';
 import { PRESETS, resolvePdfOptions, resolveStyle } from '../styles/index.js';
 import { findPreset, listPresets, looksLikePresetName, presetDirs } from '../styles/presetDirs.js';
+import { resolveAutoStyle } from '../styles/autoStyle.js';
 import { loadConfig } from './config.js';
 import { UsageError } from './errors.js';
 
@@ -248,9 +249,9 @@ export async function convertToPdf(inputPath, outputPath, styleArg, pdfOptionsPa
  * @param {{values: Record<string, unknown>}} parsed - Result of parseArgs for CONVERT_OPTIONS.
  * @returns {Promise<number>} Exit code
  */
-export async function runConvert({ values, positionals = [] }) {
+export async function runConvert({ values, positionals = [] }, { auto = false, help = showConvertHelp } = {}) {
   if (values.help) {
-    showConvertHelp();
+    help();
     return 0;
   }
 
@@ -269,14 +270,45 @@ export async function runConvert({ values, positionals = [] }) {
     throw new UsageError('Error: --style and --css are the same option; give only one', { showHelp: showConvertHelp });
   }
 
-  const config = await loadConfig(process.cwd());
-  const styleArg = values.style || values.css || config.css;
-  const pdfOptionsPath = values['pdf-options'] || config.pdfOptions;
+  let styleArg;
+  let pdfOptionsPath;
+  const extra = {};
+  if (auto && !values.style && !values.css) {
+    // `mdv pdf`: the file's own front matter / mdv.config.json decide
+    // (src/styles/autoStyle.js — the same rule as the screen). Never a
+    // silent unstyled PDF when the project has styles to choose from.
+    const abs = path.resolve(input);
+    const content = await fs.readFile(abs, 'utf-8').catch(() => '');
+    const picked = resolveAutoStyle(abs, content);
+    extra.styleSource = picked.source;
+    if (picked.candidates) extra.styleCandidates = picked.candidates;
+    if (picked.error || picked.source === 'undecided') {
+      const code = picked.error ? 'STYLE_NOT_FOUND' : 'STYLE_UNDECIDED';
+      const presets = listPresets().map((p) => p.name);
+      const error = picked.error
+        || 'no CSS is named for this file but the project has styles/ — pick one: --style <preset|file.css> (or --style default), or put `css: <preset|file>` in its front matter';
+      if (values.json) {
+        process.stdout.write(JSON.stringify({ ok: false, code, input: abs, ...extra, presets, error }) + '\n');
+      } else {
+        console.error(`Error (${code}): ${error}`);
+        if (picked.candidates) console.error(`  Project CSS: ${picked.candidates.join(', ')}`);
+        console.error(`  Presets: default, ${presets.join(', ')}`);
+      }
+      return 2;
+    }
+    styleArg = picked.css || undefined;
+    pdfOptionsPath = values['pdf-options'] || picked.pdfOptions || undefined;
+  } else {
+    const config = await loadConfig(process.cwd());
+    styleArg = values.style || values.css || config.css;
+    pdfOptionsPath = values['pdf-options'] || config.pdfOptions;
+    if (auto) extra.styleSource = 'flag';
+  }
 
   if (!values.json) {
     return convertToPdf(input, values.output, styleArg, pdfOptionsPath);
   }
-  return runConvertJson(input, values.output, styleArg, pdfOptionsPath);
+  return runConvertJson(input, values.output, styleArg, pdfOptionsPath, { extra });
 }
 
 /**
@@ -296,7 +328,7 @@ async function runConvertJson(input, output, styleArg, pdfOptionsPath, deps = {}
   } finally {
     console.log = origLog;
   }
-  const result = { ok: code === 0, ...report };
+  const result = { ok: code === 0, ...report, ...(deps.extra || {}) };
   if (report.output) {
     const stat = await fs.stat(report.output).catch(() => null);
     result.bytes = stat ? stat.size : null;
@@ -339,3 +371,37 @@ export function runListStyles(json, { list = listPresets, dirs = presetDirs } = 
 }
 
 export default convertToPdf;
+
+/** `mdv pdf` help. */
+export function showPdfHelp() {
+  console.log(`
+MDV pdf - Markdown to PDF, picking the CSS the file asks for
+
+Usage: mdv pdf <input.md> [-o <output.pdf>] [--style <preset|file.css>] [--pdf-options <file>] [--json]
+
+CSS, first hit wins (the same rule the viewer uses for the screen and its PDF button):
+  1. --style / --css flag        (--style default = the built-in style)
+  2. front matter   css: <preset name | path relative to the .md>   (pdf-options: <path>, optional)
+  3. mdv.config.json  css / pdfOptions, nearest one above the .md, inside the project
+  4. nothing named: built-in default — unless the project has styles/*.css,
+     then it stops (exit 2, code STYLE_UNDECIDED) and lists the candidates
+     instead of printing an unstyled PDF. A styles/ CSS is never applied implicitly.
+Paired PDF options: pdf-options-<name>.json next to the CSS (then shorter names, then pdf-options.json).
+--pdf-options always wins. A named CSS that does not exist is exit 2 (STYLE_NOT_FOUND).
+The project = the folder directly under ~/projects, else the git root, else the file's folder.
+
+--json prints one line on stdout:
+  {ok,input,output,style,pdfOptions,styleSource,styleCandidates?,bytes,pages,fresh}
+  fresh:false = this run did not write the PDF (an old file is still there).
+
+Examples:
+  mdv pdf 提案.md
+  mdv pdf 提案.md --json
+  mdv pdf 提案.md --style onepager -o 提案_1枚.pdf
+`);
+}
+
+/** `mdv pdf <file>`: `mdv convert` with the automatic CSS choice. */
+export function runPdf(parsed) {
+  return runConvert(parsed, { auto: true, help: showPdfHelp });
+}

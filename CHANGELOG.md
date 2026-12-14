@@ -13,8 +13,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   押すとそのブロックだけを別ウィンドウ（`/static/popout.html`）で開き、**元のファイルが変わると追従**する
   （自分で WebSocket の `watch` を張るので、本体のウィンドウを閉じても追従を続ける）。
   同じブロックをもう一度押すと同じウィンドウが前に出る（重ねて開かない）。
-- 「何番目のブロックか」は `src/static/lib/blockPopout.js` に1か所（サーバーが返す HTML の N 番目の `<pre>`）。
-  上にコードブロックを足すと番号がずれる（既知の制限）。
+- 「何番目か」は `src/static/lib/blockPopout.js` に1か所（サーバーが返す HTML の N 番目の `<pre>`／見出し）。
+  上にブロック・見出しを足すと番号がずれる（既知の制限）。
+
+- 見出しにも同じボタン：その見出しから次の同じ深さ（か上）の見出しまでの**節**を別ウィンドウに。mermaid も描く。
+
+### Added — `mdv show <file> [--heading]`：今あるウィンドウに出す1コマンド
+
+- そのファイルを含むフォルダで動いている mdv を探して使い（無ければ裏で1つ起動）、開いているウィンドウにタブで出して見出しへ飛ぶ。
+  ウィンドウが無い・古いサーバーの時は URL を背面で開く。出力は `SHOWN <url> window=… server=…` の1行か `--json`。
+- サーバー側：`POST /api/show`（Origin ガード付き）と、本体のウィンドウだけに送る `broadcastToViewers`（取り出しウィンドウは数えない）。
+- URL の `?heading=` でも見出しへ飛ぶ。
+
+### Added — `mdv pdf <file>`：ファイルが求める CSS で PDF
+
+- CSS の決め方：`--style` ＞ 前文の `css:` ＞ 近くの `mdv.config.json` ＞ 近くの `styles/` に1つだけの CSS ＞ 既定。複数ある時は選ばず候補を返す。
+- `mdv show` / `mdv pdf` を引数なしで打ち、同名のパスがある時は従来どおりそのパスを表示する。
 
 ### Changed — 開いているファイルが1つの時はタブの帯を出さない
 
@@ -30,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--list-styles [--json]`：使えるプリセットの一覧。
 - **知らないオプションはエラーに**（`--css` などが黙って無視され、CSS の当たらない PDF ができていた）。
   `--pdf-options` に JSON の文字列を渡した時のエラー文を「ファイルのパスを渡す」と言う形に。
+
+### Chore
+
+- `npm audit fix`（壊れない範囲だけ。28 件 → 15 件。残りは `--force`＝marp-cli 等の大きな版替えが要る）と、それで上がった mermaid 11.17.2 へ vendor を同期。
 
 ### Security — 待受を 127.0.0.1 に限定（2026-10-24 に main へ入っていた未公開の修正）
 

@@ -22,6 +22,10 @@ function isClientReady(client) {
 export function setupWebSocket(server) {
   const wss = new WebSocketServer({ server, maxPayload: WS_MAX_PAYLOAD });
   const clientWatches = new Map();
+  // Main viewer windows (they announce themselves with {type:'hello',
+  // role:'viewer'}). Pop-out windows also connect but never say hello, so
+  // a `show` request is never "delivered" to a window that can't open tabs.
+  const viewerClients = new Set();
 
   wss.on('connection', (ws) => {
     clientWatches.set(ws, new Set());
@@ -35,6 +39,8 @@ export function setupWebSocket(server) {
           const watches = clientWatches.get(ws);
           watches.clear();
           watches.add(message.path);
+        } else if (message.type === 'hello' && message.role === 'viewer') {
+          viewerClients.add(ws);
         }
       } catch (err) {
         console.error('WebSocket message error:', err);
@@ -43,11 +49,13 @@ export function setupWebSocket(server) {
 
     ws.on('close', () => {
       clientWatches.delete(ws);
+      viewerClients.delete(ws);
     });
 
     ws.on('error', (err) => {
       console.error('WebSocket error:', err);
       clientWatches.delete(ws);
+      viewerClients.delete(ws);
     });
   });
 
@@ -71,6 +79,19 @@ export function setupWebSocket(server) {
         client.send(message);
       }
     });
+  };
+
+  /** Send to main viewer windows only; returns how many got it. */
+  wss.broadcastToViewers = (data) => {
+    const message = JSON.stringify(data);
+    let sent = 0;
+    viewerClients.forEach((client) => {
+      if (isClientReady(client)) {
+        client.send(message);
+        sent++;
+      }
+    });
+    return sent;
   };
 
   wss.clientWatches = clientWatches;
