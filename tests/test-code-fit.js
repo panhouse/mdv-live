@@ -12,21 +12,22 @@ test('a block that already fits is left alone', () => {
 });
 
 test('a wide block shrinks so its longest line fits the box', () => {
-  const { fontPx, wrap } = fitCodeFont({ base: 16, natural: 1200, available: 1000 });
+  const { fontPx, wrap } = fitCodeFont({ base: 20, natural: 1200, available: 1000 });
   assert.equal(wrap, false);
-  assert.ok(fontPx < 16 * 1000 / 1200 + 1e-9, `font ${fontPx} would still overflow`);
-  assert.ok(fontPx > 16 * 1000 / 1200 * 0.95, `font ${fontPx} shrank more than needed`);
+  assert.ok(fontPx < 20 * 1000 / 1200 + 1e-9, `font ${fontPx} would still overflow`);
+  assert.ok(fontPx > 20 * 1000 / 1200 * 0.95, `font ${fontPx} shrank more than needed`);
 });
 
 test('below the floor it does not shrink at all and wraps instead', () => {
   assert.deepEqual(fitCodeFont({ base: 14, natural: 5000, available: 500 }), { fontPx: null, wrap: true });
   // just under the floor: wrap, not a font below the floor
-  const r = fitCodeFont({ base: 14, natural: 14 * 100 / (CODE_FIT_MIN_PX - 0.5), available: 100 });
+  const r = fitCodeFont({ base: 20, natural: 20 * 100 / (CODE_FIT_MIN_PX - 0.5), available: 100 });
   assert.deepEqual(r, { fontPx: null, wrap: true });
 });
 
 test('the floor stays readable on a meeting-room monitor', () => {
-  assert.ok(CODE_FIT_MIN_PX >= 12, `floor ${CODE_FIT_MIN_PX}px`);
+  // 0.6.33: code 16px and up on the shared screens (an executive reads it)
+  assert.ok(CODE_FIT_MIN_PX >= 16, `floor ${CODE_FIT_MIN_PX}px`);
 });
 
 test('unmeasured boxes (hidden, 0 width) are left alone', () => {

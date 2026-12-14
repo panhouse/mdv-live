@@ -14,8 +14,9 @@
  * `fitCodeBlocks` applies them to a rendered document.
  */
 
-/** Smallest font a wide code block shrinks to before it wraps, in px. */
-export const CODE_FIT_MIN_PX = 12;
+/** Smallest font a wide code block shrinks to before it wraps, in px
+ *  (0.6.33: 16 — code is 16px and up on the shared screens). */
+export const CODE_FIT_MIN_PX = 16;
 
 /**
  * @param {{ base: number, natural: number, available: number, min?: number }} m

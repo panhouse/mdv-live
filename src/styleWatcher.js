@@ -26,6 +26,7 @@ import path from 'node:path';
 import { STYLE_WATCH_DEBOUNCE_MS } from './config/constants.js';
 import { docStyleFor } from './api/docStyle.js';
 import { styleDependencies } from './styles/autoStyle.js';
+import { presetDirCandidates } from './styles/presetDirs.js';
 import { getFileType } from './utils/fileTypes.js';
 import { resolveWithinRoot } from './utils/path.js';
 
@@ -41,6 +42,9 @@ const isPresetFile = (p) => /\.css$/i.test(p) || path.basename(p) === 'styles.js
 export function setupStyleWatcher(rootDir, wss, options = {}) {
   const depOpts = options.home ? { home: options.home } : {};
   const answers = new Map(); // open .md (rootDir-relative) -> JSON of its doc-style answer
+  // 0.6.33: open .md -> the CSS it last wore. Kept while that CSS is gone
+  // (deleted, not yet put back), so putting it back is seen too.
+  const lastCss = new Map();
   let fsw = null;
   let fswKey = '';
   let keep = { dirs: new Set(), paths: new Set(), presets: new Set() };
@@ -59,16 +63,21 @@ export function setupStyleWatcher(rootDir, wss, options = {}) {
 
   /** Re-point the narrow chokidar watcher at `files` + `presetDirs` (only when they changed). */
   function rewatch(files, presetDirs) {
-    const dirs = new Set(presetDirs);
+    const dirs = new Set();
     const paths = new Set();
-    for (const file of files) {
-      // A file that does not exist yet (.mdv/state.json before the first
-      // `mdv style`) is caught by watching its nearest existing folder and
-      // letting through only the path down to it.
-      let dir = path.dirname(file);
-      paths.add(file);
+    // A file or folder that does not exist yet (.mdv/state.json before the
+    // first `mdv style`, 0.6.33: ~/.mdv/styles made after the server
+    // started) is caught by watching its nearest existing folder and
+    // letting through only the path down to it.
+    const reach = (target) => {
+      let dir = target;
       while (!exists(dir) && dir !== path.dirname(dir)) { paths.add(dir); dir = path.dirname(dir); }
       dirs.add(dir);
+    };
+    presetDirs.forEach(reach);
+    for (const file of files) {
+      paths.add(file);
+      reach(path.dirname(file));
     }
     const key = JSON.stringify([[...dirs].sort(), [...paths].sort()]);
     if (key === fswKey) return;
@@ -94,8 +103,9 @@ export function setupStyleWatcher(rootDir, wss, options = {}) {
   async function runCheck() {
     const open = openFiles();
     for (const rel of [...answers.keys()]) if (!open.has(rel)) answers.delete(rel);
+    for (const rel of [...lastCss.keys()]) if (!open.has(rel)) lastCss.delete(rel);
     const files = new Set();
-    let presetDirs = [];
+    const presetDirs = open.size ? presetDirCandidates(depOpts) : [];
     for (const rel of open) {
       const { valid, fullPath } = await resolveWithinRoot(rel, rootDir);
       if (!valid || closed) continue;
@@ -108,7 +118,11 @@ export function setupStyleWatcher(rootDir, wss, options = {}) {
       }
       const deps = styleDependencies(fullPath, picked, { ...depOpts, serverRoot: rootDir });
       deps.files.forEach((f) => files.add(f));
-      presetDirs = deps.presetDirs;
+      // 0.6.33: the .md itself — its front matter `css:` picks the CSS, and
+      // a switch to another CSS must move the watch to that one.
+      files.add(fullPath);
+      if (picked && picked.css) lastCss.set(rel, path.resolve(picked.css));
+      else if (lastCss.has(rel)) files.add(lastCss.get(rel));
     }
     if (!closed) rewatch(files, presetDirs);
   }

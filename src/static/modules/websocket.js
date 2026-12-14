@@ -55,6 +55,7 @@ import { saveScrollPosition, restoreScrollPosition } from './utils.js';
 import { FileTreeManager } from './fileTree.js';
 import { applyRenderedFile } from './renderedFile.js';
 import { PdfStyleManager } from './pdfStyle.js';
+import { createServerIdentity, SERVER_CHANGED_TEXT } from '../lib/serverIdentity.js';
 
 export const WebSocketManager = {
     _contentRenderer: null,
@@ -63,6 +64,42 @@ export const WebSocketManager = {
     _refreshCurrentTab: null,
     _onFileRendered: null,
     _unreadBadgesManager: null,
+    // 0.6.33: which server this window shows (lib/serverIdentity.js).
+    // `verified` = the open socket's server is the one this window learned
+    // first; nothing is re-read before that. `stopped` = another folder's
+    // server took the port: the window keeps what it shows and loads nothing.
+    _identity: createServerIdentity(),
+    verified: false,
+    stopped: false,
+
+    /** The id /api/info gave when the page loaded (the server the first files came from). */
+    learnServer(id) {
+        this._identity.learn(id);
+    },
+
+    /** May the window re-read its file now? (refreshCurrentTab — focus, reconnect, show) */
+    canRefresh() {
+        return this.verified && !this.stopped;
+    },
+
+    _stop() {
+        this.stopped = true;
+        this.verified = false;
+        if (state.ws) {
+            state.ws.onclose = null;
+            state.ws.close();
+        }
+        elements.statusDot.classList.add('disconnected');
+        elements.statusText.textContent = SERVER_CHANGED_TEXT;
+        if (!document.getElementById('serverChangedNotice')) {
+            const notice = document.createElement('div');
+            notice.id = 'serverChangedNotice';
+            notice.className = 'server-changed-notice';
+            notice.setAttribute('role', 'alert');
+            notice.textContent = SERVER_CHANGED_TEXT;
+            document.body.appendChild(notice);
+        }
+    },
 
     // Called once from app.js at bootstrap to wire the forward references
     // into managers/functions that still live in the app.js monolith.
@@ -101,12 +138,20 @@ export const WebSocketManager = {
     },
 
     connect() {
+        if (this.stopped) return;
         const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
         state.ws = new WebSocket(`${protocol}//${location.host}/ws`);
 
-        state.ws.onopen = async () => {
+        state.ws.onopen = () => {
             elements.statusDot.classList.remove('disconnected');
             elements.statusText.textContent = 'Connected';
+            // 0.6.33: the rest waits for the server's id ({type:'server'})
+        };
+
+        // After the server said who it is (and it is the one this window
+        // learned first): announce, watch, re-read.
+        const onVerified = async () => {
+            this.verified = true;
             // 0.6.18: announce as a main viewer window so `mdv show --open`
             // (POST /api/show) can reach it. The server sends a show to the
             // ONE most recently active viewer — see markActive().
@@ -121,7 +166,14 @@ export const WebSocketManager = {
         };
 
         state.ws.onmessage = async (event) => {
+            if (this.stopped) return;
             const data = JSON.parse(event.data);
+            if (data.type === 'server') {
+                if (this._identity.learn(data.id) === 'changed') this._stop();
+                else await onVerified();
+                return;
+            }
+            if (!this.verified) return;
             if (data.type === 'file_update' && state.activeTabIndex >= 0) {
                 this.handleFileUpdate(data);
             } else if (data.type === 'tree_update') {
@@ -171,6 +223,7 @@ export const WebSocketManager = {
         };
 
         state.ws.onclose = () => {
+            this.verified = false;
             elements.statusDot.classList.add('disconnected');
             elements.statusText.textContent = 'Disconnected';
             setTimeout(() => this.connect(), 3000);

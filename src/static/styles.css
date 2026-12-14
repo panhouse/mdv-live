@@ -449,10 +449,56 @@ body.present-mode .markdown-body pre code { overflow: visible !important; }
    page breaks. Selectors outrank the scoped style (`.markdown-body
    .pdf-style-preview x`) without !important. */
 @media screen {
-    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview table { font-size: max(15px, 0.95em); }
+    /* 0.6.33 (Carbon 2026-12-14): an executive reads it on a monitor and
+       cannot zoom — text 18px, tables and code 16px and up; the A4 style's
+       own pt sizes (now that its `html {}` reaches the box, lib/scopeCss.js)
+       stay in the ordinary window and the PDF. */
+    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview { font-size: 18px; }
+    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview :is(p, li, dd, dt, blockquote) { font-size: inherit; }
+    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview :is(p, li) > :is(strong, b, em, i, a, span) { font-size: inherit; }
+    /* a paragraph that is only bold is a clause title (`**第1条（目的）**`) */
+    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview p > :is(strong, b):only-child { font-size: 1.1em; }
+    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview :not(pre) > code { font-size: max(16px, 0.9em); }
+    /* A page, not a dashboard: the text stops at about 46 characters' width
+       in the middle of a wide monitor. */
+    body.present-mode .content .markdown-body.pdf-style-preview,
+    body.popout-page .popout-body.markdown-body.pdf-style-preview {
+        max-width: min(100%, 46em) !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
+    }
+    /* Headings above the text size, a fixed rhythm: more room above a
+       heading than below it, whatever follows (a contract's h2 is 12pt —
+       below 18px text it read as text). */
+    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview h2 { font-size: 1.2em; margin: 1.6em 0 0.5em; }
+    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview h3 { font-size: 1.1em; margin: 1.4em 0 0.4em; }
+    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview :is(h4, h5, h6) { font-size: 1em; }
+    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview :is(h2, h3) + * { margin-top: 0; }
+    /* A spaced-out title (a contract's h1 0.4em) splits words — "A I" */
+    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview h1 { letter-spacing: normal; }
+    /* The header row is a label, not the loudest thing on the screen: light
+       navy ground, navy bold, left like its cells. */
+    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview th {
+        background: #eef2f8;
+        color: #1a3a6a;
+        font-weight: 700;
+        text-align: left;
+        border-bottom: 2px solid #1a3a6a;
+    }
+    [data-theme="dark"] :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview th {
+        background: #24304a;
+        color: #cdd6f4;
+        border-bottom-color: #89b4fa;
+    }
+    /* Two rows need no stripes (the 2nd looked marked) */
+    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview tbody:not(:has(> tr:nth-child(3))) > tr,
+    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview tbody:not(:has(> tr:nth-child(3))) > tr > td {
+        background-color: transparent;
+    }
+    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview table { font-size: max(16px, 0.95em); }
     :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview :is(th, td) { font-size: inherit; }
     :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview pre {
-        font-size: max(14px, 0.875em);
+        font-size: max(16px, 0.875em);
         line-height: 1.6;
         background: var(--bg-secondary);
         color: var(--text-primary);
@@ -494,6 +540,24 @@ body.popout-page .markdown-body pre.code-wrap code {
     overflow-wrap: anywhere !important;
     overflow-x: hidden !important;
 }
+
+/* 0.6.33: another folder's server took this window's port
+   (lib/serverIdentity.js) — the window keeps what it shows and says so. */
+.server-changed-notice {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 10000;
+    padding: 8px 16px;
+    font-size: 15px;
+    text-align: center;
+    color: #8a5a00;
+    background: #fff4d6;
+    border-bottom: 1px solid #f0d58a;
+}
+[data-theme="dark"] .server-changed-notice { color: #f9e2af; background: #3a3320; border-color: #6b5b2a; }
+body:has(#serverChangedNotice) .content { padding-top: 56px; }
 
 .status {
     display: flex;

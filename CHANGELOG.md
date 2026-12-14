@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.35] - 2026-12-14
+
+### Fixed
+
+- 見せる画面（`?view=present`・Pop out のウィンドウ）と節の別ウィンドウが、別の案件を出さない・PDF と同じ見た目で読める形にする（2026-12-14 の点検の画面側）。同じ番号で別のフォルダの mdv が立つと、再接続で同じ名前の別の会社のファイルに切り替わっていた → サーバーが接続のたびにフォルダの指紋（`{type:'server', id}`・`/api/info` の `serverId`）を言い、画面は最初の指紋と違えば描き直さずに止まって「接続先が変わりました」とだけ出す（同じフォルダの立て直しはそのまま追従）。`createMdvServer().stop()` は開いている画面が在っても終わる。見せる画面と別ウィンドウのリンクは、同じサーバーへの移動（相対・`/…`・`http://localhost:<番号>/…`）を止め、外のサイトは新しいタブで開く。前文の `css:` を別の CSS に替えた後・使っている CSS を消して戻した後・`~/.mdv/styles`（`$MDV_STYLES_DIR`）をサーバーの起動後に作った時も、開いている画面がスタイルの編集に追従する（md そのものと、消えた CSS と、まだ無いスタイルの置き場も見張る）。スタイルの `html {}`（契約書の明朝・字の大きさ）が画面の文書の枠に効いていなかった → `html`／`:root`／`body` で始まる指定を文書の枠に当てる（画面の帯と左の一覧は変えない）。見せる画面と別ウィンドウだけ（`@media screen`・PDF は変えない）で、本文 18px・表とコード 16px 以上（広いコードは 16px より縮めずに折り返す）、本文の幅は約 46em で中央、h2 は本文の 1.2 倍で上の余白を下より広く一定に、題の字間は詰める（契約書の 0.4em で「A I」が離れていた）、表の見出しは薄い紺の地に紺の太字で左揃え、2 行までの表は縞を消す。
+
 ## [0.6.34] - 2026-12-14
 
 ### Fixed

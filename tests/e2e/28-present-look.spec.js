@@ -7,7 +7,7 @@ import { popoutUrl } from '../../src/static/lib/blockPopout.js';
 // 0.6.30: what the other side reads (?view=present and a pop-out) on a
 // meeting-room monitor, with a style written for A4 PDF (the 提案書 preset's
 // table 9.5pt / code 9pt / black code block). Guards:
-// (1) table text >= 15px and code >= 14px on that screen; the ordinary
+// (1) table text and code >= 16px on that screen (0.6.35; 15/14 in 0.6.30); the ordinary
 //     window and print media keep the style's own sizes (screen-only — the
 //     PDF is made from the style's CSS alone);
 // (2) the code block is light (not the A4 style's black band);
@@ -69,14 +69,14 @@ async function waitStyled(page, h2) {
   await expect(page.locator(h2).first()).toHaveCSS('border-left-style', 'solid');
 }
 
-test('present: table >= 15px, code >= 14px, a light code block (the A4 style is too small and black on screen)', async ({ page }) => {
+test('present: table >= 16px, code >= 16px, a light code block (the A4 style is too small and black on screen)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(present());
   await waitStyled(page, '#content h2');
-  expect(await px(page.locator('#content td').first(), 'fontSize')).toBeGreaterThanOrEqual(15);
-  expect(await px(page.locator('#content th').first(), 'fontSize')).toBeGreaterThanOrEqual(15);
+  expect(await px(page.locator('#content td').first(), 'fontSize')).toBeGreaterThanOrEqual(16);
+  expect(await px(page.locator('#content th').first(), 'fontSize')).toBeGreaterThanOrEqual(16);
   const code = page.locator('#content pre code');
-  await expect.poll(() => px(code, 'fontSize')).toBeGreaterThanOrEqual(14);
+  await expect.poll(() => px(code, 'fontSize')).toBeGreaterThanOrEqual(16);
   expect(await lum(page.locator('#content pre'))).toBeGreaterThan(200);
   // the viewer's own GitHub-like h2 underline is not part of the style
   expect(await px(page.locator('#content h2').first(), 'borderBottomWidth')).toBe(0);
@@ -117,8 +117,8 @@ async function treeWhole(page, preSel, rightEdge) {
     const right = edge === 'window' ? document.documentElement.clientWidth : el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight);
     return Math.round(r.getBoundingClientRect().right - right);
   }, rightEdge)).toBeLessThanOrEqual(1);
-  // still readable: wrapped at the block's size, not shrunk
-  expect(await px(pre.locator('code'), 'fontSize')).toBeGreaterThanOrEqual(14);
+  // still readable: wrapped at the block's size, not shrunk (0.6.33: 16px and up)
+  expect(await px(pre.locator('code'), 'fontSize')).toBeGreaterThanOrEqual(16);
   // wrapped as a tree: every row's text starts right of its branch marks
   const rows = await pre.evaluate((el) => [...el.querySelectorAll('.code-wrap-line')].map((row) => ({
     lead: row.querySelector('.code-wrap-lead').getBoundingClientRect().right,

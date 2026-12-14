@@ -39,6 +39,7 @@ import { UnreadBadgesManager } from './modules/unreadBadges.js';
 import { ReviewModeManager } from './modules/reviewMode.js';
 import { MarpDiffIndicator } from './modules/marpDiffIndicator.js';
 import { MDVApi } from './lib/apiClient.js';
+import { guardSharedLink } from './lib/linkGuard.js';
 
 // ============================================================
 // Public API (Global Functions for onclick handlers)
@@ -82,6 +83,9 @@ const MEDIA_FILE_TYPES = ['image', 'pdf', 'video', 'audio', 'archive', 'office',
 
 async function refreshCurrentTab() {
     if (state.activeTabIndex < 0 || state.isEditMode) return;
+    // 0.6.33: not while disconnected or after another folder's server took
+    // the port (a focus would read that folder's file of the same name).
+    if (!WebSocketManager.canRefresh()) return;
     const tab = state.tabs[state.activeTabIndex];
     if (!tab || MEDIA_FILE_TYPES.includes(tab.fileType)) return;
 
@@ -324,6 +328,7 @@ async function init() {
         const infoResponse = await MDVApi.fetchInfo();
         const info = await infoResponse.json();
         state.rootPath = info.rootPath;
+        WebSocketManager.learnServer(info.serverId);
     } catch (e) {
         console.error('Failed to fetch server info:', e);
     }
@@ -362,8 +367,18 @@ async function init() {
         }
     }
 
+    // 0.6.33: on the shared screen no link leaves the document for this
+    // server (relative, /…, or http://localhost:<port>/…); another site opens
+    // in a new tab (lib/linkGuard.js).
+    if (PresentView.on) {
+        const guard = (e) => guardSharedLink(e, window.location.href);
+        elements.content.addEventListener('click', guard);
+        elements.content.addEventListener('auxclick', guard);
+    }
+
     // Markdown内リンクのクリックをインターセプト
     elements.content.addEventListener('click', (e) => {
+        if (PresentView.on) return; // lib/linkGuard.js above
         const link = e.target.closest('a[href]');
         if (!link) return;
 
@@ -375,9 +390,6 @@ async function init() {
             /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href)) return;
 
         e.preventDefault();
-        // 0.6.19: the present window shows one document only — a link to
-        // another file would put that file (and its name) on a shared screen.
-        if (PresentView.on) return;
 
         // フラグメントを保持しつつパスを取り出す
         const hashIndex = href.indexOf('#');

@@ -25,11 +25,16 @@ import os from 'node:os';
 import path from 'node:path';
 
 /** Folders searched for named presets, in priority order (existing only). */
-export function presetDirs({ env = process.env, home = os.homedir() } = {}) {
+export function presetDirs(opts = {}) {
+  return presetDirCandidates(opts).filter(isDir);
+}
+
+/** The same folders whether they exist or not (0.6.33: the style watcher also waits for one to be made). */
+export function presetDirCandidates({ env = process.env, home = os.homedir() } = {}) {
   const dirs = [];
   if (env.MDV_STYLES_DIR) dirs.push(path.resolve(env.MDV_STYLES_DIR));
   dirs.push(path.join(home, '.mdv', 'styles'));
-  return dirs.filter((dir, i) => dirs.indexOf(dir) === i && isDir(dir));
+  return dirs.filter((dir, i) => dirs.indexOf(dir) === i);
 }
 
 function isDir(p) {
