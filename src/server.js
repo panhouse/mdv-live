@@ -23,6 +23,7 @@ import { createChangeJournal } from './services/changeJournal.js';
 import { mkError, sendError } from './utils/errors.js';
 import { getVersion } from './utils/version.js';
 import { setupWatcher } from './watcher.js';
+import { setupStyleWatcher } from './styleWatcher.js';
 import { setupWebSocket } from './websocket.js';
 import { sweepStaleTemps } from './utils/atomicWrite.js';
 
@@ -124,6 +125,10 @@ export function createMdvServer(options) {
   const wss = setupWebSocket(server);
   const watcher = setupWatcher(app.locals.rootDir, wss, { depth, journal: app.locals.changeJournal });
 
+  // 0.6.29: open windows follow a style change (.mdv/state.json,
+  // mdv.config.json, the CSS) without redrawing the document.
+  const styleWatcher = setupStyleWatcher(app.locals.rootDir, wss);
+
   app.locals.watcher = watcher;
   app.locals.wss = wss;
 
@@ -150,6 +155,7 @@ export function createMdvServer(options) {
   function stop() {
     return new Promise((resolve) => {
       watcher.close();
+      styleWatcher.close();
       wss.close();
       server.close(resolve);
     });

@@ -49,6 +49,7 @@ src/
 ├── server.js              # createMdvServer(): Express app + routes + WS +
 │                          #   watcher wiring; owns app.locals.allowedHosts
 ├── watcher.js              # chokidar → tree_update / file_update broadcasts
+├── styleWatcher.js         # style files (.mdv/state.json, mdv.config.json, CSS, presets) → doc_style to that file's windows
 ├── websocket.js             # ws server, per-client "watch" registry, broadcast helpers
 ├── api/
 │   ├── file.js             # GET/POST/DELETE /api/file, /raw/*, mkdir, move, download

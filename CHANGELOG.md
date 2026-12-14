@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.29] - 2026-12-14
+
+### Fixed
+
+- 開いている画面（普通の画面・見せる画面 `?view=present`・別ウィンドウ）が、スタイルの変更にその場で追従しなかった（次に描き直すまで前の CSS のまま）。`mdv style`／`mdv show --style`／`--unset`（`.mdv/state.json`）、`mdv.config.json`、使っている CSS、スタイルの置き場（`MDV_STYLES_DIR`・`~/.mdv/styles`）を見張り、スタイルが本当に変わった md を開いている画面にだけ知らせて CSS だけ差し替える（文書は描き直さず、スクロール位置はそのまま）。あわせて `mdv convert` が `mdv.config.json` の `css` の名前・呼び名・`default`（`mdv style <フォルダ> report` が書く形）をパスと見て STYLE_NOT_FOUND になっていたのを直し、`mdv pdf` と同じく名前として解く。
+
 ## [0.6.28] - 2026-12-14
 
 ### Added

@@ -221,6 +221,9 @@
                 if (data.type === 'file_update' && data.path === path && typeof data.content === 'string') {
                     loadDocStyle();
                     show(data.content);
+                } else if (data.type === 'doc_style' && data.path === path) {
+                    // 0.6.29: the style changed (src/styleWatcher.js) — CSS only
+                    loadDocStyle();
                 } else if (data.type === 'popout_focus') {
                     window.focus();
                     // 0.6.19: re-read before answering — the file may have been

@@ -94,6 +94,36 @@ function ancestors(start, top) {
   return out;
 }
 
+/** Folders searched for mdv.config.json / styles/ (step 3), nearest first. */
+function configDirs(mdDir, { home, stopAt, serverRoot }) {
+  const top = projectRoot(mdDir, { home, stopAt });
+  const server = serverRoot ? path.resolve(serverRoot) : null;
+  const serverAbove = server && server !== top && !path.relative(server, top).startsWith('..') && !path.isAbsolute(path.relative(server, top));
+  return ancestors(mdDir, serverAbove ? server : top);
+}
+
+/**
+ * Every file whose change can change what resolveAutoStyle() answers for
+ * `mdPath` (0.6.29, src/styleWatcher.js — the open screen follows a style
+ * change at once). The .md itself is not listed (its own file_update
+ * already re-reads the style).
+ * @param {string} mdPath - absolute path of the markdown file
+ * @param {ReturnType<typeof resolveAutoStyle>|null} picked - its current answer (the CSS it uses is watched too)
+ * @param {{home?: string, stopAt?: string, serverRoot?: string, presetDirs?: string[]}} [opts]
+ * @returns {{files: string[], presetDirs: string[]}} files = exact paths (may not exist yet);
+ *   presetDirs = folders whose *.css / styles.json all count
+ */
+export function styleDependencies(mdPath, picked, opts = {}) {
+  const home = opts.home || os.homedir();
+  const mdDir = path.dirname(mdPath);
+  const files = [path.join(projectRoot(mdDir, { home }), '.mdv', 'state.json')];
+  for (const dir of configDirs(mdDir, { home, stopAt: opts.stopAt, serverRoot: opts.serverRoot })) {
+    files.push(path.join(dir, 'mdv.config.json'));
+  }
+  if (picked && picked.css) files.push(path.resolve(picked.css));
+  return { files: [...new Set(files)], presetDirs: opts.presetDirs || presetDirs({ home }) };
+}
+
 /**
  * @param {string} mdPath - absolute path of the markdown file
  * @param {string} content - its text
@@ -151,10 +181,7 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
   // the viewer's root when that is higher (0.6.20: a plain folder, neither
   // under ~/projects nor in git, served from its parent kept the parent's
   // mdv.config.json as before 0.6.19).
-  const top = projectRoot(mdDir, { home, stopAt: opts.stopAt });
-  const server = opts.serverRoot ? path.resolve(opts.serverRoot) : null;
-  const serverAbove = server && server !== top && !path.relative(server, top).startsWith('..') && !path.isAbsolute(path.relative(server, top));
-  const dirs = ancestors(mdDir, serverAbove ? server : top);
+  const dirs = configDirs(mdDir, { home, stopAt: opts.stopAt, serverRoot: opts.serverRoot });
 
   let configPdfOptions = null;
   for (const dir of dirs) {
