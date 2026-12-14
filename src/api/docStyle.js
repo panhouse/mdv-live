@@ -7,7 +7,9 @@
  * is what the PDF gets; the screen's print button sends {auto:true} to
  * /api/pdf/export for the same reason.
  *
- *   200 { ok: true, source, name, cssText }   cssText = null for built-in
+ *   200 { ok: true, source, name, cssText, pdfOptions }   cssText = null for built-in;
+ *       pdfOptions = true when PDF options apply (never the path — 0.6.27,
+ *       the screen's PDF button then asks the server for the PDF)
  *   STYLE_NOT_FOUND / STYLE_UNDECIDED (+ candidates)
  *
  * Read-only (no Origin guard, like /api/diff and /api/search). Only files
@@ -48,7 +50,7 @@ export function setupDocStyleRoutes(app) {
         return sendError(res, mkError('STYLE_NOT_FOUND', `css file not found: ${picked.css}`));
       }
     }
-    res.json({ ok: true, source: picked.source, name: picked.name || (picked.css ? null : 'default'), cssText });
+    res.json({ ok: true, source: picked.source, name: picked.name || (picked.css ? null : 'default'), cssText, pdfOptions: !!picked.pdfOptions });
   });
 }
 

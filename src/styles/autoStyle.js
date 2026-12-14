@@ -3,8 +3,8 @@
  *
  * ONE rule shared by the screen (GET /api/doc-style → preview CSS), the
  * screen's PDF button (POST /api/pdf/export {auto}) and `mdv pdf`, so what
- * you see is what the PDF gets. (--style / the Style panel come first in
- * their own paths.) First hit wins:
+ * you see is what the PDF gets. (--style comes first in its own path; the
+ * screen's Style panel is gone since 0.6.27.) First hit wins:
  *
  *   1. remembered     what `mdv show/pdf --style` chose for this file, kept in
  *                     the project's .mdv/state.json (src/styles/rememberStyle.js;
@@ -13,7 +13,11 @@
  *                     a person wrote (read only). source 'front-matter'
  *                     `pdf-options: <path relative to the .md>` (optional)
  *   3. mdv.config.json `css` / `pdfOptions`, nearest one walking up from
- *                     the .md's folder, never above the project (below)
+ *                     the .md's folder, never above the project (below).
+ *                     0.6.27: `pdfOptions` without `css` → built-in CSS with
+ *                     those PDF options (source 'mdv.config.json', name
+ *                     'default'); it used to reach the screen's PDF button
+ *                     only through the Style panel.
  *   4. nothing named  → source 'default' if the project has no styles/
  *                     CSS at all; source 'undecided' + `candidates` if it
  *                     does. A styles/ CSS is NEVER applied implicitly: a
@@ -151,6 +155,7 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
   const serverAbove = server && server !== top && !path.relative(server, top).startsWith('..') && !path.isAbsolute(path.relative(server, top));
   const dirs = ancestors(mdDir, serverAbove ? server : top);
 
+  let configPdfOptions = null;
   for (const dir of dirs) {
     const configPath = path.join(dir, 'mdv.config.json');
     if (!isFile(configPath)) continue;
@@ -165,6 +170,7 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
       if (typeof parsed.pdfOptions === 'string' && !picked.error) picked.pdfOptions = path.resolve(dir, parsed.pdfOptions);
       return picked;
     }
+    if (parsed && typeof parsed.pdfOptions === 'string') configPdfOptions = path.resolve(dir, parsed.pdfOptions);
     break; // a config without css: stop here, don't keep climbing past it
   }
 
@@ -177,5 +183,6 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
     }
   }
   if (candidates.length) return { css: null, pdfOptions: null, source: 'undecided', candidates };
+  if (configPdfOptions) return { css: null, pdfOptions: configPdfOptions, source: 'mdv.config.json', name: 'default' };
   return { css: null, pdfOptions: null, source: 'default' };
 }

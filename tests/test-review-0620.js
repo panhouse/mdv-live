@@ -96,6 +96,20 @@ describe('review 0.6.20', () => {
     assert.strictEqual(picked.css, path.join(plain, 'report.css'));
   });
 
+  it('0.6.27 mdv.config.json with pdfOptions but no css: built-in CSS with those PDF options (it used to reach the PDF button only via the Style panel)', async () => {
+    const only = path.join(dir, 'optsonly');
+    await fs.mkdir(only, { recursive: true });
+    await fs.writeFile(path.join(only, 'mdv.config.json'), '{"pdfOptions":"pdf-options.json"}');
+    const md = path.join(only, 'doc.md');
+    await fs.writeFile(md, '# x\n');
+    const picked = resolveAutoStyle(md, '# x\n', { home, serverRoot: only, presetDirs: [] });
+    assert.deepStrictEqual(picked, { css: null, pdfOptions: path.join(only, 'pdf-options.json'), source: 'mdv.config.json', name: 'default' });
+    // a project with styles/ to choose from stays undecided (no CSS is chosen)
+    await fs.mkdir(path.join(only, 'styles'));
+    await fs.writeFile(path.join(only, 'styles', 'report.css'), 'body{}');
+    assert.strictEqual(resolveAutoStyle(md, '# x\n', { home, serverRoot: only, presetDirs: [] }).source, 'undecided');
+  });
+
   it('#13 a broken .mdv/state.json is never overwritten — remembering stops with STATE_INVALID', async () => {
     const proj = path.join(home, 'projects', '502_y');
     await fs.mkdir(path.join(proj, '.mdv'), { recursive: true });

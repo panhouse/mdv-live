@@ -194,9 +194,14 @@ test('12: no style chosen while styles/ exists — the ordinary PDF button print
   expect(exports).toEqual([]);
 });
 
-test('carbon 1: a Style panel value left in this browser does not replace the document\'s style in the present window', async ({ page }) => {
+test('carbon 1: a Style panel value left in this browser does not replace the document\'s style (present and ordinary window)', async ({ page }) => {
+  // 0.6.27: the panel is gone; an old browser may still hold its value.
   await page.addInitScript(() => { localStorage.setItem('mdv-pdf-style-path', 'cfg/red.css'); });
   await page.goto(present('wide/doc.md'));
+  await expect(page.locator('#content h1')).toHaveCSS('color', 'rgb(9, 8, 7)');
+  await page.goto(`${server.baseURL}/?path=wide%2Fdoc.md`);
+  await expect(page.locator('#content h1')).toHaveCSS('color', 'rgb(9, 8, 7)');
+  await page.waitForTimeout(300);
   await expect(page.locator('#content h1')).toHaveCSS('color', 'rgb(9, 8, 7)');
 });
 

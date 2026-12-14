@@ -64,7 +64,7 @@ export async function seedFiles(rootDir, files) {
  * port.
  * @param {string} rootDir
  * @param {object} [serverOptions] - Extra createMdvServer options
- *   (e.g. pdfStyleDefaults) merged over the defaults.
+ *   merged over the defaults.
  * @returns {Promise<{ port: number, baseURL: string, mdv: ReturnType<typeof createMdvServer>, stop: () => Promise<void> }>}
  */
 export async function startServer(rootDir, serverOptions = {}) {

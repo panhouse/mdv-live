@@ -25,10 +25,6 @@ export function restoreScrollPosition(element, position) {
     });
 }
 
-export function normalizeUserPath(path) {
-    return path.trim().replace(/^\/+/, '');
-}
-
 export function updateTabPaths(oldPath, newPath) {
     let updated = false;
     const newName = newPath.split('/').pop();
