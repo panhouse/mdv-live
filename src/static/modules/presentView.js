@@ -13,15 +13,16 @@
  *  - one document at a time (tabs.js keeps a single tab), no tab bar, no
  *    edit / style / review / upload / shutdown buttons, no "Connected";
  *  - a wide code block (a logic tree) is never cut on the right and never
- *    wrapped: its font shrinks to the box (lib/codeFit.js), and only below
- *    the floor does it scroll sideways.
+ *    needs a sideways scroll: its font shrinks a little to the box, and
+ *    below the floor it wraps, a tree keeping its branch marks
+ *    (lib/codeFit.js, 0.6.30).
  *
  * A window opened the ordinary way (`mdv <folder>`) is unchanged.
  * The view survives the URL rewrites tabs make (utils.updateUrlPath keeps
  * `view=present` while this is on).
  */
 import { elements } from './dom.js';
-import { fitCodeFont } from '../lib/codeFit.js';
+import { fitCodeBlocks } from '../lib/codeFit.js';
 
 export const PRESENT_PARAM = 'present';
 
@@ -73,8 +74,12 @@ export const PresentView = {
         const queue = () => this.queueFit();
         // Every render path (tab open, live update, refresh on focus, the
         // doc style arriving in <head>) ends in a DOM change of these two.
-        new MutationObserver(queue).observe(elements.content, { childList: true, subtree: true });
-        new MutationObserver(queue).observe(document.head, { childList: true });
+        this._observers = [
+            new MutationObserver(queue),
+            new MutationObserver(queue)
+        ];
+        this._observers[0].observe(elements.content, { childList: true, subtree: true });
+        this._observers[1].observe(document.head, { childList: true });
         window.addEventListener('resize', queue);
         if (document.fonts && document.fonts.ready) document.fonts.ready.then(queue);
     },
@@ -89,21 +94,9 @@ export const PresentView = {
     },
 
     fitCodeBlocks(root) {
-        for (const pre of root.querySelectorAll('.markdown-body pre')) {
-            const text = pre.querySelector('code') || pre;
-            if (text.classList.contains('language-mermaid')) continue;
-            text.style.removeProperty('font-size');
-            pre.classList.remove('present-code-scroll');
-            const cs = getComputedStyle(pre);
-            const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
-            const { fontPx, scroll } = fitCodeFont({
-                base: parseFloat(getComputedStyle(text).fontSize),
-                natural: pre.scrollWidth - pad,
-                available: pre.clientWidth - pad
-            });
-            // important: a document's own <style> may pin the font with !important
-            if (fontPx !== null) text.style.setProperty('font-size', fontPx + 'px', 'important');
-            if (scroll) pre.classList.add('present-code-scroll');
-        }
+        fitCodeBlocks(root);
+        // A wrapped tree is rebuilt as rows — our own DOM change, not a new
+        // render: drop it so the observers do not fit again in a loop.
+        for (const o of this._observers || []) o.takeRecords();
     }
 };

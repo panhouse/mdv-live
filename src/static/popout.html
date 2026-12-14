@@ -58,6 +58,8 @@
         // this window instead of opening another.
         import { parsePopoutQuery, popoutKey, popoutUrl, resolveAnchor } from '/static/lib/blockPopout.js';
         import { scopeCss } from '/static/lib/scopeCss.js';
+        import { fitCodeBlocks } from '/static/lib/codeFit.js';
+        import { keepPlace } from '/static/lib/scrollAnchor.js';
         import { HLJS_THEMES, MERMAID_THEMES } from '/static/modules/constants.js';
 
         const query = parsePopoutQuery(location.search);
@@ -73,6 +75,12 @@
         const scaleBox = document.getElementById('popoutScale');
         const warning = document.getElementById('popoutWarning');
         const parser = new DOMParser();
+        // 0.6.30: what the other side reads — the screen rules of styles.css
+        // (larger table/code, light code block) apply here as in ?view=present.
+        // Like the main window (contentRenderer.js), a markdown part always
+        // carries the style's scope class, with or without a style.
+        document.body.classList.add('popout-page');
+        body.classList.add('pdf-style-preview');
         const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
         document.getElementById('hljs-theme').href = HLJS_THEMES[theme];
         if (window.mermaid) {
@@ -99,6 +107,10 @@
             scaleBox.style.transform = '';
             scaleBox.style.width = '';
             body.style.height = '';
+            // 0.6.30: a wide code block shrinks a little, then wraps (as in
+            // the present window) — the scale below is for what is still wider
+            // (a wide table, an image).
+            fitCodeBlocks(scaleBox);
             const avail = body.clientWidth - 28;
             const natural = Math.max(scaleBox.scrollWidth, ...[...scaleBox.querySelectorAll('pre')].map((p) => p.scrollWidth + 34));
             if (natural <= avail) return;
@@ -177,13 +189,17 @@
                 const data = await res.json();
                 const old = document.getElementById('doc-style-css');
                 const css = data.ok && data.cssText ? scopeCss(data.cssText) : '';
-                body.classList.toggle('pdf-style-preview', !!css);
-                if (!css) { if (old) old.remove(); return; }
+                if (!css && !old) return;
                 if (old && old.textContent === css) return;
-                const style = document.createElement('style');
-                style.id = 'doc-style-css';
-                style.textContent = css;
-                if (old) old.replaceWith(style); else document.head.appendChild(style);
+                // 0.6.30: keep the block the reader was looking at in place
+                keepPlace(document.scrollingElement, scaleBox, () => {
+                    if (!css) { old.remove(); applyFit(); return; }
+                    const style = document.createElement('style');
+                    style.id = 'doc-style-css';
+                    style.textContent = css;
+                    if (old) old.replaceWith(style); else document.head.appendChild(style);
+                    applyFit();
+                });
             } catch (e) {
                 console.error('doc style error:', e);
             }

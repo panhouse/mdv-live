@@ -105,7 +105,7 @@ test('present view: the file list is never fetched — not in the DOM, not on th
   expect(page.url()).toContain('view=present');
 });
 
-test('present view: the document is centred and wide; a wide code block is shown whole (not cut, not wrapped)', async ({ page }) => {
+test('present view: the document is centred and wide; a wide code block is shown whole (not cut, no sideways scroll)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`${server.baseURL}/?path=${encodeURIComponent(FILE)}&view=present`);
   const pre = page.locator('#content pre', { hasText: '【終わり】' });
@@ -120,8 +120,9 @@ test('present view: the document is centred and wide; a wide code block is shown
     const box = el.getBoundingClientRect();
     return Math.round(r.getBoundingClientRect().right - (box.right - parseFloat(getComputedStyle(el).paddingRight)));
   })).toBeLessThanOrEqual(1);
-  const lines = await pre.evaluate((el) => el.querySelector('code').getClientRects().length);
-  expect(lines).toBe(1); // one line box per source line → not wrapped
+  // 0.6.30: too wide even at the floor → wrapped at its own size, branch
+  // marks kept in their column (tests/e2e/28-present-look.spec.js)
+  await expect(pre).toHaveClass(/code-wrap/);
   const box = await page.locator('#content .markdown-body').boundingBox();
   const content = await page.locator('#content').boundingBox();
   const left = box.x - content.x;
