@@ -20,7 +20,7 @@ import { parseArgs } from 'node:util';
 import open from 'open';
 
 import { createMdvServer } from '../server.js';
-import { DEFAULT_DEPTH, DEFAULT_PORT } from '../config/constants.js';
+import { BIND_HOST, DEFAULT_DEPTH, DEFAULT_PORT } from '../config/constants.js';
 import { getVersion } from '../utils/version.js';
 import { existsSync } from 'node:fs';
 
@@ -113,6 +113,9 @@ export async function isPortAvailable(port) {
  * 'free', or why a listen on `port` failed (0.6.34): the error code —
  * EADDRINUSE = taken; EPERM / EACCES = the OS or a sandbox (Codex
  * workspace-write) refused to let this process listen at all.
+ * 0.6.40: probed on BIND_HOST, where the server listens — a listen on
+ * [::] passes on macOS while 127.0.0.1:<port> is taken, and the 2nd
+ * server then died on EADDRINUSE.
  * @param {number} port
  * @returns {Promise<string>}
  */
@@ -121,7 +124,7 @@ export function portStatus(port) {
     const server = createNetServer();
     server.once('error', (err) => resolve(err.code || 'ERROR'));
     server.once('listening', () => server.close(() => resolve('free')));
-    server.listen(port);
+    server.listen(port, BIND_HOST);
   });
 }
 

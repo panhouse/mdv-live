@@ -33,7 +33,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { isMarp } from '../rendering/markdown.js';
-import { resolveAutoStyle } from '../styles/autoStyle.js';
+import { checkSameProject, resolveAutoStyle } from '../styles/autoStyle.js';
 import { checkStateFile, forgetStyle, rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
 import { findPreset, pairedPdfOptions, presetDirs, styleChoices } from '../styles/presetDirs.js';
 import { atomicWrite } from '../utils/atomicWrite.js';
@@ -133,9 +133,13 @@ const under = (root, p) => {
  */
 export function folderInProject(dir, home = os.homedir()) {
   const projects = path.resolve(home, 'projects').normalize('NFC');
-  const real = under(realpathOr(projects), realpathOr(dir));
+  const realProjects = realpathOr(projects);
+  const real = under(realProjects, realpathOr(dir));
   if (!real) return false;
-  const lexical = under(projects, path.resolve(dir).normalize('NFC'));
+  // 0.6.40: ~/projects itself may be a link — a path already resolved is
+  // named under its target (mdv style resolves the folder first)
+  const given = path.resolve(dir).normalize('NFC');
+  const lexical = under(projects, given) || under(realProjects, given);
   return !!lexical && lexical.split(path.sep)[0] === real.split(path.sep)[0];
 }
 
@@ -217,6 +221,8 @@ export async function runStyle({ values, positionals = [] }, deps = {}) {
 }
 
 async function styleFile(file, style, unset, { homeOpt, autoOpts, find, dirs }) {
+  // 0.6.40: not through a link into another project (show / pdf refuse it too)
+  checkSameProject(file, homeOpt);
   const content = fs.readFileSync(file, 'utf-8');
   let chosen = null;
   let removed = null;
