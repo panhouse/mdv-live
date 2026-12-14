@@ -197,6 +197,20 @@ test('--popout: one window that keeps the same section through edits above it, r
   expect(opened).toHaveLength(1);
 });
 
+test('0.6.36 --popout --url-only: opens nothing; the URL, opened in a tab (an app\'s built-in browser), shows only the section', async ({ page, context }) => {
+  const opened = [];
+  const r = await show({ popout: true, 'url-only': true, heading: '第3回' }, { openUrl: async (u) => { opened.push(u); } });
+  expect(r.code).toBe(0);
+  expect(r.out).toMatchObject({ status: 'url', shown: false, view: 'popout' });
+  expect(opened).toEqual([]);
+  expect(context.pages()).toHaveLength(1);
+  await page.goto(r.out.url);
+  await expect(page.locator('#popoutScale h2')).toHaveText(/第3回/);
+  await expect(page.locator('#popoutScale pre')).toContainText('答え');
+  await expect(page.locator('#popoutScale')).not.toContainText('前回の話');
+  await expect(page.locator('#popoutScale')).not.toContainText('後ろの段落');
+});
+
 test('0.6.24: the ordinary window does not put the file name in the toolbar (the title has it)', async ({ page }) => {
   await page.goto(`${server.baseURL}/?path=${encodeURIComponent(FILE)}`);
   await expect(page.locator('#content h1')).toHaveText(/企画/);

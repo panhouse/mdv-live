@@ -24,6 +24,9 @@
  *      background and the command waits for that window.
  *      --popout: the heading's section — or with --block [n] one code
  *      block — in its own window; the same part's window is reused if open.
+ *      --popout --url-only (0.6.36): no window is opened or asked — only
+ *      that window's URL (status "url", shown:false), for an app with one
+ *      built-in browser (Codex, ChatGPT) to open in a tab of its own.
  *      status "shown" only after the window itself answered; otherwise
  *      exit 1 with a code (NO_WINDOW / SHOW_TIMEOUT / PART_NOT_FOUND ...).
  *
@@ -53,6 +56,7 @@ export const SHOW_OPTIONS = {
   style: { type: 'string', short: 's' },
   open: { type: 'boolean', default: false },
   popout: { type: 'boolean', default: false },
+  'url-only': { type: 'boolean', default: false },
   root: { type: 'string' },
   json: { type: 'boolean', default: false },
   help: { type: 'boolean', short: 'h', default: false },
@@ -86,7 +90,7 @@ export function showShowHelp() {
   console.log(`
 MDV show - Put a file in front of the owner, from a script / AI agent
 
-Usage: mdv show <file> [--heading <text>] [--style <name|file.css>] [--open | --popout [--block [n]]] [--json]
+Usage: mdv show <file> [--heading <text>] [--style <name|file.css>] [--open | --popout [--block [n]] [--url-only]] [--json]
 
   --heading <text>  Heading to go to: exact text, else the one heading that
                     contains it (several → HEADING_AMBIGUOUS + candidates)
@@ -101,11 +105,15 @@ Usage: mdv show <file> [--heading <text>] [--style <name|file.css>] [--open | --
                     if already open); waits until it is shown
   --block [n]       With --popout: the n-th code block (default 1) of the
                     --heading's section, or of the file without --heading
+  --url-only        With --popout: open no window, only return its URL
+                    (status "url"). In an app's built-in browser (Codex,
+                    ChatGPT) open that URL in a new tab next to --open's
   --root <dir>      Folder to serve if a new server has to start
                     (default: the project folder of the file)
   --json            Exactly one JSON line on stdout, errors included:
                     {ok,status,shown,url,file,path,heading,view,style,styleReason,server}
                     status = "ready" (URL only, screen untouched, shown:false) | "shown" (shown:true)
+                             | "url" (--popout --url-only: the pop-out's URL, shown:false)
                     styleReason = option | remembered | front-matter | mdv.config.json | default | undecided
                     with --style: effective (false = a front matter css: still wins)
                     undecided → styleCandidates + styles [{name,label,for}]
@@ -342,6 +350,9 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
   if (values.popout && !values.heading && values.block === undefined) {
     throw new UsageError('Error: --popout needs --heading <text> (the section) or --block [n] (a code block)', { showHelp: showShowHelp });
   }
+  if (values['url-only'] && !values.popout) {
+    throw new UsageError('Error: --url-only is for --popout (the URL of the section / block window)', { showHelp: showShowHelp });
+  }
   if (values.block !== undefined && !values.popout) {
     throw new UsageError('Error: --block is for --popout (a code block in its own window)', { showHelp: showShowHelp });
   }
@@ -444,8 +455,13 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
     if (values.popout) {
       const anchor = block ? blockAnchor(block) : sectionAnchor(heading);
       const popUrl = `http://localhost:${server.port}${popoutUrl(relPath, anchor)}`;
-      const { opened } = await showOnScreen(server, { path: relPath, popout: { key: popoutKey(relPath, anchor) } }, popUrl, deps);
-      Object.assign(result, { status: 'shown', shown: true, view: 'popout', url: popUrl, window: opened ? 'opened' : 'existing' });
+      if (values['url-only']) {
+        // 0.6.36: nothing opened, no window asked — the caller opens it
+        Object.assign(result, { status: 'url', view: 'popout', url: popUrl });
+      } else {
+        const { opened } = await showOnScreen(server, { path: relPath, popout: { key: popoutKey(relPath, anchor) } }, popUrl, deps);
+        Object.assign(result, { status: 'shown', shown: true, view: 'popout', url: popUrl, window: opened ? 'opened' : 'existing' });
+      }
       // 0.6.31: the n asked for (block.index is its place in its own section)
       if (block) result.block = { index: values.block === '' ? 1 : Number(values.block), firstLine: block.firstLine };
     } else if (values.open) {
