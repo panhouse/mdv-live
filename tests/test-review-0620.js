@@ -54,7 +54,7 @@ describe('review 0.6.20', () => {
     assert.ok(!fm.includes('A社') && fm.includes('# 本文'));
   });
 
-  // 0.6.26: 0.6.20 took the whole front matter off before md-to-pdf saw it,
+  // 0.6.20 took the whole front matter off before md-to-pdf saw it,
   // so document_title (the PDF's title) and page_media_type: print (a
   // table's header row on every page) silently stopped working.
   it('document_title / page_media_type of the md front matter reach md-to-pdf; nothing else does', () => {

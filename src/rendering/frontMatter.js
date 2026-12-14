@@ -86,8 +86,8 @@ export function pdfSource(content) {
 }
 
 /**
- * The md-to-pdf settings a document's own front matter may still set
- * (0.6.26). pdfSource() blanks the whole front matter, so since 0.6.20
+ * The md-to-pdf settings a document's own front matter may still set.
+ * pdfSource() blanks the whole front matter, so since 0.6.20
  * `document_title:` (the PDF's title — otherwise `localhost:<port>/.mdv-pdf-tmp…`)
  * and `page_media_type: print` (repeats a table's header row on every page)
  * silently stopped reaching md-to-pdf. Only these two are passed on:

@@ -5,12 +5,6 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.6.26] - 2026-12-14
-
-### Fixed
-
-- `mdv pdf`・`mdv convert`・画面の PDF ボタン：md の front matter の `document_title`（PDF の題名）と `page_media_type: print`（表の見出しの行をページごとに繰り返す）が 0.6.20 から効かなくなっていた（front matter を丸ごと外してから md-to-pdf に渡していたため。題名は `localhost:<port>/.mdv-pdf-tmp.….md#` になり、長い表は2ページ目から見出しの行なしで続いた）→ この2つだけ md-to-pdf に渡す。ほかの設定（`script`・`stylesheet` など）は文書からは渡さない。
-
 ## [0.6.25] - 2026-12-14
 
 ### Fixed

@@ -325,7 +325,7 @@ describe('PDF Export API', () => {
     }
   });
 
-  // Regression (0.6.26): 0.6.20 が md の front matter を丸ごと外してから
+  // Regression: 0.6.20 が md の front matter を丸ごと外してから
   // md-to-pdf に渡すようにしたため、document_title が届かず、PDF の題名が
   // `localhost:<port>/.mdv-pdf-tmp.….md#` になっていた（対外 PDF をブラウザ
   // で開くとタブにそのまま出る）。
