@@ -18,7 +18,7 @@ import path from 'path';
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import { resolvePdfOptions } from '../styles/index.js';
-import { pdfSource } from '../rendering/frontMatter.js';
+import { pdfInput } from '../rendering/frontMatter.js';
 
 const require = createRequire(import.meta.url);
 
@@ -161,9 +161,9 @@ export async function exportMarkdownPdf(inputPath, outputPath, options = {}) {
     // 0.6.20: the same front matter rule as the screen (rendering/frontMatter.js)
     // 0.6.21: our own front matter (the md's own is already blanked by
     // pdfSource) carries the script that shrinks wide code to the page.
-    await fs.writeFile(tempSourcePath,
-      `---\nscript:\n  - path: ${JSON.stringify(FIT_WIDE_CODE_SCRIPT)}\n---\n`
-      + pdfSource(await fs.readFile(inputPath, 'utf-8')));
+    // 0.6.26: document_title / page_media_type from the md's front matter
+    // are carried over (pdfInput) — 0.6.20 had dropped them with the rest.
+    await fs.writeFile(tempSourcePath, pdfInput(await fs.readFile(inputPath, 'utf-8'), FIT_WIDE_CODE_SCRIPT));
 
     const args = [tempSourcePath, '--pdf-options', JSON.stringify(pdfOptions)];
 
