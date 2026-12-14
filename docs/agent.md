@@ -48,6 +48,9 @@ JSON に `warning` が在れば、使い回したサーバーが別のスタイ�
 - スタイルの決める順は 前文の `css:` → `mdv style <md>` で覚えた物（案件の `.mdv/state.json`。md は書き換えない）→ `mdv.config.json`（md のフォルダから案件のフォルダまで）→ 既定。`styleReason` はどこから読んだか（`front-matter`／`remembered`／`mdv.config.json`／`default`／`undecided`。`mdv show/pdf --style` を付けた時だけ `option`）。
 - 案件＝`~/projects/<案件>`、無ければ git の root、無ければ md のフォルダ。CSS も PDF の設定（`pdfOptions`・前文の `pdf-options:`）も案件の中かスタイルの置き場の物しか使わない。`mdv style <フォルダ>` は `~/projects/<案件>` の中だけ、`mdv style <md>` もリンクで別の案件を指すフォルダ越しには書かない（どちらも `OUTSIDE_PROJECT`）。
 - 新しいスタイルの名前は英数字・`-`・`_` だけ（日本語・`default` は不可。日本語の呼び名は `--label`）。元のスタイルの CSS は直接直さない（それを使う全部の文書が変わる）。
+- 本文に `<style>` を書かず、`mdv styles new` で作った CSS を直す。
+- `effective:false` で `styleReason:"front-matter"` なら、前文の `css:` が優先されている。
+- 画面と PDF で `rem`・`:has()`・入れ子の効き方が違うことがある。両方で確かめる。
 - PDF は出たら `pages` を見て、ページを自分で読んで確かめる（空いたページ・切れた表・入らない画像は JSON では分からない）。人の画面に PDF を開くのは頼まれた時だけ。`mdv pdf` の JSON では、スタイルの名前は `styleName`、`style` は CSS のパス。画像は md と同じフォルダかその下に置き、相対パスで書く。
 
 ## 失敗コード（`ok:false` の `code`。終了コードは非ゼロ）
