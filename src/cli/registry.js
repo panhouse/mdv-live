@@ -25,7 +25,7 @@ import { getVersion } from '../utils/version.js';
 import { existsSync } from 'node:fs';
 
 import { CONVERT_OPTIONS, runConvert, runListStyles, runPdf, showConvertHelp, showPdfHelp } from './convert.js';
-import { SHOW_OPTIONS, runShow, showShowHelp } from './show.js';
+import { SHOW_OPTIONS, prepareShowArgv, runShow, showShowHelp } from './show.js';
 import { loadConfig } from './config.js';
 import { UsageError } from './errors.js';
 import { resolveTargetPath } from './resolveTarget.js';
@@ -244,6 +244,7 @@ export const commands = {
     allowPositionals: true,
     strict: true,
     shadowable: true,
+    prepareArgv: prepareShowArgv,
     help: showShowHelp,
     run: runShow,
   },
@@ -284,7 +285,7 @@ export const defaultCommand = {
 export function parseCommandArgs(command, argv) {
   try {
     return parseArgs({
-      args: argv,
+      args: command.prepareArgv ? command.prepareArgv(argv) : argv,
       options: command.options,
       allowPositionals: command.allowPositionals,
       strict: command.strict === true,

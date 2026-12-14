@@ -21,10 +21,12 @@ import path from 'node:path';
 import WebSocket from 'ws';
 
 import { startTestServer } from './helpers/server.js';
-import { buildUrl, isInside, pickServer, runShow } from '../src/cli/show.js';
+import { buildUrl, isInside, pickServer, prepareShowArgv, runShow } from '../src/cli/show.js';
 import { commands, defaultCommand, resolveCommand } from '../src/cli/registry.js';
 import { readFrontMatter, resolveAutoStyle } from '../src/styles/autoStyle.js';
-import { setFrontMatterCss } from '../src/styles/rememberStyle.js';
+import { readRememberedStyle } from '../src/styles/rememberStyle.js';
+import { matchFrontMatter } from '../src/rendering/frontMatter.js';
+import { renderMarkdown } from '../src/rendering/markdown.js';
 
 describe('POST /api/show', () => {
   let ctx;
@@ -74,8 +76,8 @@ describe('POST /api/show', () => {
   });
 
   it('goes to the ONE most recently active main window, never a pop-out, and answers with that window\'s reply', async () => {
-    const older = await connect({ role: 'viewer' });
-    const newer = await connect({ role: 'viewer' });
+    const older = await connect({ role: 'viewer', present: true });
+    const newer = await connect({ role: 'viewer', present: true });
     const popout = await connect({ role: 'popout', key: 'k', status: 'ok' });
     older.ws.send(JSON.stringify({ type: 'active' })); // older is now the latest-used window
     await new Promise((r) => setTimeout(r, 30));
@@ -89,8 +91,17 @@ describe('POST /api/show', () => {
     for (const c of [older, newer, popout]) c.ws.close();
   });
 
+  it('never uses an ordinary window (file list and other tabs on it) — NO_WINDOW, so the CLI opens a present one', async () => {
+    const ordinary = await connect({ role: 'viewer' });
+    const res = await post({ path: 'a.md' });
+    assert.strictEqual(res.status, 409);
+    assert.strictEqual((await res.json()).code, 'NO_WINDOW');
+    assert.strictEqual(ordinary.messages.filter((m) => m.type === 'show').length, 0);
+    ordinary.ws.close();
+  });
+
   it('a window that cannot find the heading makes it an error, not "shown"', async () => {
-    const viewer = await connect({ role: 'viewer' }, { ok: false, code: 'HEADING_NOT_FOUND', error: 'no' });
+    const viewer = await connect({ role: 'viewer', present: true }, { ok: false, code: 'HEADING_NOT_FOUND', error: 'no' });
     const res = await post({ path: 'a.md', heading: '無い' });
     assert.strictEqual(res.status, 404);
     assert.strictEqual((await res.json()).code, 'HEADING_NOT_FOUND');
@@ -134,9 +145,9 @@ describe('GET /api/doc-style (the screen uses the same CSS as mdv pdf)', () => {
   after(async () => { await ctx.stop(); });
   const get = (p) => fetch(`${ctx.baseUrl}/api/doc-style?path=${encodeURIComponent(p)}`);
 
-  it('the remembered style comes back as CSS text; nothing chosen = built-in (no CSS)', async () => {
+  it('a front matter css: comes back as CSS text; nothing chosen = built-in (no CSS)', async () => {
     const chosen = await (await get('chosen.md')).json();
-    assert.strictEqual(chosen.source, 'remembered');
+    assert.strictEqual(chosen.source, 'front-matter');
     assert.match(chosen.cssText, /rgb\(1, 2, 3\)/);
     const plain = await (await get('plain.md')).json();
     assert.strictEqual(plain.cssText, null);
@@ -267,18 +278,41 @@ describe('mdv show (CLI)', () => {
     assert.strictEqual(none.out.code, 'HEADING_NOT_FOUND');
   });
 
-  it('--style by label is remembered in the front matter; the next call reports it as remembered', async () => {
+  it('--style by label is remembered in the project\'s .mdv/state.json — the .md is never written; the next call reports it as remembered', async () => {
     const r = await run({ style: '提案書' });
     assert.strictEqual(r.out.style, 'report');
     assert.strictEqual(r.out.styleReason, 'option');
-    const text = await fs.readFile(file(), 'utf-8');
-    assert.ok(text.startsWith('---\ncss: report\n---\n# 長い資料'));
+    assert.strictEqual(await fs.readFile(file(), 'utf-8'), doc); // an agent's next Edit still matches
+    const state = JSON.parse(await fs.readFile(path.join(dir, 'projects', '064_x', '.mdv', 'state.json'), 'utf-8'));
+    assert.deepStrictEqual(state.styles, { 'sub/x.md': 'report' });
+    assert.deepStrictEqual(readRememberedStyle(file(), { home: dir }).value, 'report');
     const again = await run({});
     assert.strictEqual(again.out.styleReason, 'remembered');
     assert.strictEqual(again.out.style, 'report');
     const bad = await run({ style: '存在しない体裁' });
     assert.strictEqual(bad.out.code, 'STYLE_NOT_FOUND');
-    await fs.writeFile(file(), doc);
+    // what to choose from: name, the word people use, what it is for
+    assert.ok(bad.out.styles.some((s) => s.name === 'report' && s.label === '提案書' && s.for === 'proposals'));
+    assert.ok(bad.out.styles.some((s) => s.name === 'default'));
+    await fs.rm(path.join(dir, 'projects', '064_x', '.mdv'), { recursive: true, force: true });
+  });
+
+  it('the JSON says shown:false without --open and shown:true only on the window\'s answer', async () => {
+    assert.strictEqual((await run({})).out.shown, false);
+    assert.strictEqual((await run({ open: true }, [{ ok: true }])).out.shown, true);
+  });
+
+  it('--popout --block: the n-th code block of the section (bare --block = 1); out of range = BLOCK_NOT_FOUND with candidates', async () => {
+    const r = await run({ popout: true, heading: '第3回', block: '' });
+    assert.strictEqual(r.code, 0);
+    assert.strictEqual(r.out.block.index, 1);
+    const anchor = JSON.parse(new URL(r.out.url).searchParams.get('a'));
+    assert.deepStrictEqual({ kind: anchor.kind, b: anchor.b, f: anchor.f }, { kind: 'block', b: 0, f: '木' });
+    assert.strictEqual(r.posts[0].popout.key.includes('"block"'), true);
+    const none = await run({ popout: true, heading: '第3回', block: '2' });
+    assert.strictEqual(none.out.code, 'BLOCK_NOT_FOUND');
+    assert.deepStrictEqual(prepareShowArgv(['a.md', '--block', '--popout']), ['a.md', '--block=', '--popout']);
+    assert.deepStrictEqual(prepareShowArgv(['a.md', '--block', '2']), ['a.md', '--block', '2']);
   });
 
   it('a new server is rooted at the project folder (~/projects/<x>), not the file folder', async () => {
@@ -305,13 +339,17 @@ describe('mdv show (CLI)', () => {
   });
 });
 
-describe('setFrontMatterCss (how --style is remembered)', () => {
-  it('adds a front matter, replaces only the css line, keeps other keys and CRLF', () => {
-    assert.strictEqual(setFrontMatterCss('# A\n', 'report'), '---\ncss: report\n---\n# A\n');
-    assert.strictEqual(setFrontMatterCss('---\ntitle: t\ncss: old\n---\n# A\n', 'report'), '---\ntitle: t\ncss: report\n---\n# A\n');
-    assert.strictEqual(setFrontMatterCss('---\r\ntitle: t\r\n---\r\n# A\r\n', 'x'), '---\r\ntitle: t\r\ncss: x\r\n---\r\n# A\r\n');
-    const same = '---\ncss: report\n---\n# A\n';
-    assert.strictEqual(setFrontMatterCss(same, 'report'), same);
+describe('front matter = only a top block that reads as YAML (rendering/frontMatter.js)', () => {
+  it('a table between two horizontal rules at the top is content and stays on screen', () => {
+    const body = '---\n# 料金表\n\n|商品|金額|\n|---|---|\n|A|100円|\n\n---\n\n# 補足\n';
+    assert.strictEqual(matchFrontMatter(body), null);
+    const html = renderMarkdown(body);
+    assert.match(html, /100円/);
+    assert.match(html, /料金表/);
+  });
+  it('settings stay hidden (css:, comments, lists, indented values)', () => {
+    assert.ok(matchFrontMatter('---\ncss: report\n# note\ntags:\n  - a\n---\n# A\n'));
+    assert.doesNotMatch(renderMarkdown('---\ncss: report\ntitle: 秘密の題\n---\n# A\n'), /秘密の題/);
   });
 });
 
@@ -340,7 +378,7 @@ describe('automatic CSS choice (mdv pdf / mdv show --json)', () => {
   // stopAt = the project (server root) — the search never leaves it.
   // (a getter: `dir` is only set once before() has run)
   const fakePreset = { findPreset: (n) => (n === 'onepager' ? { css: '/p/onepager.css', pdfOptions: '/p/pdf-options-onepager.json' } : null) };
-  const opts = () => ({ stopAt: dir, ...fakePreset });
+  const opts = () => ({ stopAt: dir, presetDirs: ['/p'], ...fakePreset });
 
   it('reads flat front matter keys (quotes stripped) and nothing without a front matter block', () => {
     assert.deepStrictEqual(readFrontMatter('---\ncss: "x.css"\ntitle: t\n---\n# h'), { css: 'x.css', title: 't' });
@@ -349,7 +387,7 @@ describe('automatic CSS choice (mdv pdf / mdv show --json)', () => {
 
   it('front matter css: a preset name brings its pair; a missing file is an error, not a silent default', () => {
     assert.deepStrictEqual(resolveAutoStyle(md('one', 'a.md'), '---\ncss: onepager\n---\n', opts()),
-      { css: '/p/onepager.css', pdfOptions: '/p/pdf-options-onepager.json', source: 'remembered', name: 'onepager' });
+      { css: '/p/onepager.css', pdfOptions: '/p/pdf-options-onepager.json', source: 'front-matter', name: 'onepager' });
     const r = resolveAutoStyle(md('one', 'a.md'), '---\ncss: ./missing.css\n---\n', opts());
     assert.strictEqual(r.css, null);
     assert.match(r.error, /not found/);
@@ -375,10 +413,31 @@ describe('automatic CSS choice (mdv pdf / mdv show --json)', () => {
     assert.deepStrictEqual(r.candidates, [md('two', 'styles', 'a.css'), md('two', 'styles', 'b.css')]);
   });
 
+  it('a CSS whose real path is outside the project and the preset folders is never used (symlink, ../..)', async () => {
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-outside-'));
+    await fs.writeFile(path.join(outside, 'leak.css'), 'h1::before{content:"A社"}');
+    await fs.symlink(path.join(outside, 'leak.css'), md('one', 'link.css'));
+    const viaLink = resolveAutoStyle(md('one', 'a.md'), '---\ncss: ./link.css\n---\n', opts());
+    assert.strictEqual(viaLink.css, null);
+    assert.match(viaLink.error, /outside the project/);
+    await fs.rm(md('one', 'link.css'));
+    await fs.rm(outside, { recursive: true, force: true });
+  });
+
   it('mdv.config.json beats a styles folder', () => {
     const r = resolveAutoStyle(md('cfg', 'x.md'), '# x', opts());
     assert.strictEqual(r.source, 'mdv.config.json');
     assert.strictEqual(r.css, md('cfg', 'mine.css'));
+  });
+
+  it('a style chosen with --style (remembered) beats mdv.config.json', async () => {
+    await fs.writeFile(md('cfg', 'other.css'), 'h1{color:blue}');
+    await fs.mkdir(md('cfg', '.mdv'), { recursive: true });
+    await fs.writeFile(md('cfg', '.mdv', 'state.json'), JSON.stringify({ styles: { 'x.md': 'other.css' } }));
+    const r = resolveAutoStyle(md('cfg', 'x.md'), '# x', opts());
+    assert.strictEqual(r.source, 'remembered');
+    assert.strictEqual(r.css, md('cfg', 'other.css'));
+    await fs.rm(md('cfg', '.mdv'), { recursive: true, force: true });
   });
 });
 

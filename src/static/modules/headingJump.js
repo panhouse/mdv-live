@@ -9,6 +9,7 @@
 import { elements } from './dom.js';
 import { state } from './state.js';
 import { HEADING_SELECTOR } from '../lib/blockPopout.js';
+import { goToSlide } from './marpState.js';
 
 export function findHeading(root, text) {
     const wanted = String(text || '').trim();
@@ -33,6 +34,15 @@ export async function jumpToHeading(text) {
         setTimeout(() => {
             const heading = findHeading(elements.content, text);
             if (!heading) return resolve(false);
+            // 0.6.19: a heading on a Marp slide other than the shown one is
+            // hidden — turn to that slide (the deck has no scroll position).
+            const slide = heading.closest('svg[data-marpit-svg]');
+            if (slide) {
+                const slides = [...elements.content.querySelectorAll('.marpit > svg[data-marpit-svg]')];
+                const index = slides.indexOf(slide);
+                if (index < 0 || !goToSlide(index)) return resolve(false);
+                return resolve(true);
+            }
             heading.scrollIntoView({ block: 'start' });
             heading.classList.add('search-jump-flash');
             setTimeout(() => heading.classList.remove('search-jump-flash'), 1500);

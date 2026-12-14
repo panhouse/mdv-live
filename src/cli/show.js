@@ -9,8 +9,9 @@
  *      exact text → the one heading containing it → else HEADING_AMBIGUOUS
  *      (+ candidates) / HEADING_NOT_FOUND, exit 1.
  *   2. --style (preset name, its label such as 「提案書」, a CSS path, or
- *      `default`) is remembered in the file's front matter (hidden on
- *      screen), so the screen and the next `mdv pdf` use the same CSS.
+ *      `default`) is remembered for the file in the project's
+ *      .mdv/state.json (the .md is never written), so the screen and the
+ *      next `mdv pdf` use the same CSS.
  *   3. the server: a running one (that speaks show-reply) whose root
  *      contains the file, deepest root first; none → start one rooted at
  *      the PROJECT folder (~/projects/<x>, else the git root, else the
@@ -21,8 +22,8 @@
  *      --open: the most recently active mdv window shows it (one window,
  *      never all of them); none open → the URL is opened in the
  *      background and the command waits for that window.
- *      --popout: the heading's section in its own window; the same
- *      section's window is reused if open (no new window).
+ *      --popout: the heading's section — or with --block [n] one code
+ *      block — in its own window; the same part's window is reused if open.
  *      status "shown" only after the window itself answered; otherwise
  *      exit 1 with a code (NO_WINDOW / SHOW_TIMEOUT / PART_NOT_FOUND ...).
  *
@@ -39,14 +40,16 @@ import { fileURLToPath } from 'node:url';
 import open from 'open';
 
 import { DEFAULT_PORT } from '../config/constants.js';
-import { extractHeadings } from '../rendering/headings.js';
-import { matchHeading, popoutKey, popoutUrl, sectionAnchor } from '../static/lib/blockPopout.js';
+import { extractBlocks, extractHeadings } from '../rendering/headings.js';
+import { blockAnchor, matchHeading, popoutKey, popoutUrl, sectionAnchor } from '../static/lib/blockPopout.js';
 import { projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
 import { rememberStyle, resolveStyleOption } from '../styles/rememberStyle.js';
+import { styleChoices } from '../styles/presetDirs.js';
 import { UsageError } from './errors.js';
 
 export const SHOW_OPTIONS = {
   heading: { type: 'string' },
+  block: { type: 'string' },
   style: { type: 'string', short: 's' },
   open: { type: 'boolean', default: false },
   popout: { type: 'boolean', default: false },
@@ -68,31 +71,36 @@ export function showShowHelp() {
   console.log(`
 MDV show - Put a file in front of the owner, from a script / AI agent
 
-Usage: mdv show <file> [--heading <text>] [--style <name|file.css>] [--open | --popout] [--json]
+Usage: mdv show <file> [--heading <text>] [--style <name|file.css>] [--open | --popout [--block [n]]] [--json]
 
   --heading <text>  Heading to go to: exact text, else the one heading that
                     contains it (several → HEADING_AMBIGUOUS + candidates)
   --style <x>       Style for this file: a name from \`mdv styles\` (e.g. 提案書),
-                    a CSS path, or default. Remembered in the file's front
-                    matter (hidden on screen); \`mdv pdf\` uses it too.
+                    a CSS path, or default. Remembered for the file in the
+                    project's .mdv/state.json (the .md is not changed);
+                    the screen and \`mdv pdf\` use it too.
   --open            Show it in the most recently used mdv window (opens one
                     in the background if none); waits until the window says
                     it is shown
   --popout          Show the --heading's section in its own window (reused
                     if already open); waits until it is shown
+  --block [n]       With --popout: the n-th code block (default 1) of the
+                    --heading's section, or of the file without --heading
   --root <dir>      Folder to serve if a new server has to start
                     (default: the project folder of the file)
   --json            Exactly one JSON line on stdout, errors included:
-                    {ok,status,url,file,path,heading,view,style,styleReason,server}
-                    status = "ready" (URL only, screen untouched) | "shown"
-                    styleReason = option | remembered | mdv.config.json | default | undecided
-                    errors: {ok:false,code,error,candidates?}
+                    {ok,status,shown,url,file,path,heading,view,style,styleReason,server}
+                    status = "ready" (URL only, screen untouched, shown:false) | "shown" (shown:true)
+                    styleReason = option | remembered | front-matter | mdv.config.json | default | undecided
+                    undecided → styleCandidates + styles [{name,label,for}]
+                    errors: {ok:false,code,error,candidates?,styles?}
 
 Without --open / --popout nothing on screen changes (status "ready").
 
 Examples:
   mdv show 02_議事録/2026-12-14.md --heading 話の筋 --popout --json
   mdv show 04_提案/提案.md --style 提案書 --open --json
+  mdv show 02_議事録/2026-12-14.md --heading 話の筋 --popout --block --json
 `);
 }
 
@@ -233,6 +241,29 @@ export function resolveHeading(content, query) {
   throw new ShowError('HEADING_NOT_FOUND', `no heading matches "${query}"`, { candidates: picked.candidates });
 }
 
+/**
+ * Resolve --block [n] (1-based; bare --block = 1): the n-th code block of
+ * the --heading's section (its sub-sections included), else of the file.
+ */
+export function resolveBlock(content, heading, value) {
+  const n = value === '' ? 1 : Number(value);
+  if (!Number.isInteger(n) || n < 1) throw new ShowError('BLOCK_NOT_FOUND', `--block takes a number from 1 (got: ${value})`);
+  const within = (b) => !heading || (b.path.length >= heading.path.length
+    && heading.path.every((x, i) => b.path[i][0] === x[0] && b.path[i][1] === x[1]));
+  const blocks = extractBlocks(content).filter(within);
+  if (n > blocks.length) {
+    const where = heading ? `under "${heading.text}"` : 'in the file';
+    throw new ShowError('BLOCK_NOT_FOUND', `no code block ${n} ${where} (there are ${blocks.length})`,
+      { candidates: blocks.map((b, i) => `${i + 1}: ${b.firstLine.slice(0, 60)}`) });
+  }
+  return blocks[n - 1];
+}
+
+/** Bare `--block` (not followed by a number) means block 1. */
+export function prepareShowArgv(argv) {
+  return argv.flatMap((a, i) => (a === '--block' && !/^\d+$/.test(argv[i + 1] || '') ? ['--block='] : [a]));
+}
+
 async function postShow(port, body, deps) {
   const { status, body: res } = await (deps.fetchJson || fetchJson)(`http://127.0.0.1:${port}/api/show`, {
     method: 'POST',
@@ -268,8 +299,11 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
   if (positionals.length !== 1) {
     throw new UsageError('Error: give exactly one file: mdv show <file> [--heading <text>]', { showHelp: showShowHelp });
   }
-  if (values.popout && !values.heading) {
-    throw new UsageError('Error: --popout needs --heading <text> (the section to show)', { showHelp: showShowHelp });
+  if (values.popout && !values.heading && values.block === undefined) {
+    throw new UsageError('Error: --popout needs --heading <text> (the section) or --block [n] (a code block)', { showHelp: showShowHelp });
+  }
+  if (values.block !== undefined && !values.popout) {
+    throw new UsageError('Error: --block is for --popout (a code block in its own window)', { showHelp: showShowHelp });
   }
   const write = deps.write || ((line) => process.stdout.write(line));
   const fail = (code, message, extra = {}) => {
@@ -287,17 +321,15 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
   }
 
   try {
-    let content = fs.readFileSync(file, 'utf-8');
+    const content = fs.readFileSync(file, 'utf-8');
     const heading = values.heading ? resolveHeading(content, values.heading) : null;
+    const block = values.block !== undefined ? resolveBlock(content, heading, values.block) : null;
 
+    let chosen = null;
     if (typeof values.style === 'string') {
-      const chosen = resolveStyleOption(file, values.style, deps.findPreset ? { find: deps.findPreset } : {});
+      chosen = resolveStyleOption(file, values.style, deps.findPreset ? { find: deps.findPreset } : {});
       if (!chosen.ok) throw new ShowError('STYLE_NOT_FOUND', chosen.error);
-      await rememberStyle(file, chosen.value);
-      content = fs.readFileSync(file, 'utf-8');
     }
-    const style = resolveAutoStyle(file, content, deps.findPreset ? { findPreset: deps.findPreset } : {});
-    if (style.error) throw new ShowError('STYLE_NOT_FOUND', style.error);
 
     const servers = await (deps.discoverServers || discoverServers)();
     let server = pickServer(servers, file);
@@ -309,32 +341,47 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
       server = await (deps.startServer || startServer)(root, servers);
     }
 
+    // 0.6.19: remembered in the project's .mdv/state.json — the .md is
+    // never written (an agent's next Edit would fail on a changed file).
+    if (chosen) await rememberStyle(file, chosen, deps.home ? { home: deps.home } : {});
+    const style = resolveAutoStyle(file, content, {
+      serverRoot: server.root,
+      ...(deps.findPreset ? { findPreset: deps.findPreset } : {}),
+      ...(deps.home ? { home: deps.home } : {}),
+    });
+    if (style.error) throw new ShowError('STYLE_NOT_FOUND', style.error);
+
     const relPath = path.relative(server.root, file).split(path.sep).join('/');
     const url = buildUrl(server.port, relPath, heading && heading.text);
     const result = {
       ok: true,
       status: 'ready',
+      shown: false,
       url,
       file,
       path: relPath,
       heading: heading ? heading.text : null,
       view: null,
       style: style.name || (style.css ? path.basename(style.css, '.css') : 'default'),
-      styleReason: typeof values.style === 'string' ? 'option' : style.source,
+      styleReason: chosen ? 'option' : style.source,
       server,
     };
     if (style.css) result.css = style.css;
-    if (style.candidates) result.styleCandidates = style.candidates;
+    if (style.candidates) {
+      result.styleCandidates = style.candidates;
+      result.styles = (deps.styleChoices || styleChoices)();
+    }
 
     if (values.popout) {
-      const anchor = sectionAnchor(heading);
+      const anchor = block ? blockAnchor(block) : sectionAnchor(heading);
       const popUrl = `http://localhost:${server.port}${popoutUrl(relPath, anchor)}`;
       const { opened } = await showOnScreen(server, { path: relPath, popout: { key: popoutKey(relPath, anchor) } }, popUrl, deps);
-      Object.assign(result, { status: 'shown', view: 'popout', url: popUrl, window: opened ? 'opened' : 'existing' });
+      Object.assign(result, { status: 'shown', shown: true, view: 'popout', url: popUrl, window: opened ? 'opened' : 'existing' });
+      if (block) result.block = { index: block.index + 1, firstLine: block.firstLine };
     } else if (values.open) {
       const request = heading ? { path: relPath, heading: heading.text } : { path: relPath };
       const { opened } = await showOnScreen(server, request, url, deps);
-      Object.assign(result, { status: 'shown', view: 'main', window: opened ? 'opened' : 'existing' });
+      Object.assign(result, { status: 'shown', shown: true, view: 'main', window: opened ? 'opened' : 'existing' });
     }
 
     if (values.json) {
@@ -344,7 +391,11 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
     }
     return 0;
   } catch (err) {
-    if (err instanceof ShowError) return fail(err.code, err.message, err.extra);
+    if (err instanceof ShowError) {
+      // 0.6.19: a style error always lists the styles to choose from
+      const extra = err.code === 'STYLE_NOT_FOUND' ? { ...err.extra, styles: (deps.styleChoices || styleChoices)() } : err.extra;
+      return fail(err.code, err.message, extra);
+    }
     return fail('SHOW_FAILED', err.message);
   }
 }

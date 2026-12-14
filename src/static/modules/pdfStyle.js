@@ -12,6 +12,8 @@ import { state } from './state.js';
 import { elements } from './dom.js';
 import { normalizeUserPath } from './utils.js';
 import { MDVApi } from '../lib/apiClient.js';
+import { scopeCss } from '../lib/scopeCss.js';
+import { PresentView } from './presentView.js';
 
 export const PdfStyleManager = {
     scopedCssId: 'pdf-style-preview-css',
@@ -54,11 +56,10 @@ export const PdfStyleManager = {
         if (hasStored) return;
 
         let changed = false;
-        if (defaults.css && !state.pdfStylePath) {
-            state.pdfStylePath = normalizeUserPath(defaults.css);
-            elements.pdfStylePath.value = state.pdfStylePath;
-            changed = true;
-        }
+        // 0.6.19: mdv.config.json's css is NOT copied into the panel any
+        // more — the file's own style (GET /api/doc-style) already applies
+        // it, after the style `mdv show/pdf --style` chose. Copied here it
+        // counted as a typed panel value and beat --style on screen.
         if (defaults.pdfOptions && !state.pdfOptionsPath) {
             state.pdfOptionsPath = normalizeUserPath(defaults.pdfOptions);
             elements.pdfOptionsPath.value = state.pdfOptionsPath;
@@ -81,8 +82,13 @@ export const PdfStyleManager = {
     docStyleId: 'doc-style-css',
     docStyle: null, // {source, name} of the active file, or null
 
+    /**
+     * A CSS the person typed into the Style panel (it then wins over the
+     * file's own style). 0.6.19: never in the present window — a value left
+     * in this browser must not replace the style chosen for the document.
+     */
     hasPanelStyle() {
-        return !!normalizeUserPath(state.pdfStylePath);
+        return !PresentView.on && !!normalizeUserPath(state.pdfStylePath);
     },
 
     async syncDocStyle(tab) {
@@ -106,7 +112,8 @@ export const PdfStyleManager = {
             if (current) current.remove();
             this.docStyle = { source: data.code === 'STYLE_UNDECIDED' ? 'undecided' : 'error', name: null };
             if (data.code === 'STYLE_NOT_FOUND') {
-                elements.statusText.textContent = `Style failed: ${(data.error || '').slice(0, 100)}`;
+                // 0.6.19: never a path on screen (the CLI's JSON has details)
+                elements.statusText.textContent = 'Style not found';
                 setTimeout(() => { elements.statusText.textContent = 'Connected'; }, 4500);
             }
             return;
@@ -116,21 +123,25 @@ export const PdfStyleManager = {
             if (current) current.remove();
             return;
         }
-        const key = `${data.name}\u0000${data.cssText.length}`;
-        if (current && current.dataset.key === key) return; // unchanged: no flicker
+        // 0.6.19: compare the CSS itself — two styles with the same name
+        // and length (A/report.css, B/report.css) are different styles.
+        const scoped = this.scopeCss(data.cssText);
+        if (current && current.textContent === scoped) return; // unchanged: no flicker
         const style = document.createElement('style');
         style.id = this.docStyleId;
-        style.dataset.key = key;
         style.dataset.name = data.name || '';
-        style.textContent = this.scopeCss(data.cssText);
+        style.textContent = scoped;
         if (current) current.replaceWith(style);
         else document.head.appendChild(style);
     },
 
     /** The print button should ask the server for the file's own style. */
     shouldUseDocStylePdf() {
+        // 0.6.19: undecided / error → the ordinary print path (as before
+        // 0.6.18), not a server PDF that fails with STYLE_UNDECIDED.
         return !this.hasPanelStyle() && !!this.docStyle
-            && this.docStyle.source !== 'default' && this.docStyle.name !== 'default';
+            && !['default', 'undecided', 'error'].includes(this.docStyle.source)
+            && this.docStyle.name !== 'default';
     },
 
     shouldUseServerPdf() {
@@ -172,7 +183,7 @@ export const PdfStyleManager = {
     async loadPreviewCss() {
         const oldStyle = document.getElementById(this.scopedCssId);
         if (oldStyle) oldStyle.remove();
-        if (!state.pdfStylePath) return;
+        if (!state.pdfStylePath || PresentView.on) return;
 
         try {
             const response = await MDVApi.fetchRawCss(state.pdfStylePath);
@@ -199,18 +210,6 @@ export const PdfStyleManager = {
     },
 
     scopeCss(cssText) {
-        const scope = '.markdown-body.pdf-style-preview';
-        const withoutComments = cssText.replace(/\/\*[\s\S]*?\*\//g, '');
-        return withoutComments.replace(/([^{}]+)\{/g, (match, selectorText) => {
-            const selectors = selectorText.trim();
-            if (!selectors || selectors.startsWith('@')) return match;
-            const scopedSelectors = selectors.split(',').map((selector) => {
-                const trimmed = selector.trim();
-                if (trimmed === ':root' || trimmed === 'body') return scope;
-                if (trimmed.startsWith(scope)) return trimmed;
-                return `${scope} ${trimmed}`;
-            });
-            return `${scopedSelectors.join(', ')} {`;
-        });
+        return scopeCss(cssText);
     }
 };

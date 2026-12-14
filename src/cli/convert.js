@@ -18,7 +18,7 @@ import path from 'node:path';
 import { isMarp } from '../rendering/markdown.js';
 import { exportMarkdownPdf, exportMarpPdf } from '../services/pdf.js';
 import { PRESETS, resolvePdfOptions, resolveStyle } from '../styles/index.js';
-import { findPreset, listPresets, looksLikePresetName, presetDirs } from '../styles/presetDirs.js';
+import { findPreset, listPresets, looksLikePresetName, presetDirs, styleChoices } from '../styles/presetDirs.js';
 import { resolveAutoStyle } from '../styles/autoStyle.js';
 import { rememberStyle, resolveStyleOption } from '../styles/rememberStyle.js';
 import { loadConfig } from './config.js';
@@ -147,6 +147,20 @@ export async function convertMarkdownToPdf(inputPath, outputPath, styleConfig, {
 }
 
 /**
+ * The input must be an existing .md / .markdown file (0.6.19: checked
+ * before anything is remembered or written for it).
+ * @returns {Promise<{code: string, error: string}|null>}
+ */
+async function checkMarkdownInput(resolved, given = resolved) {
+  const exists = await fs.access(resolved).then(() => true).catch(() => false);
+  if (!exists) return { code: 'NOT_FOUND', error: `File not found: ${given}` };
+  if (!['.md', '.markdown'].includes(path.extname(resolved).toLowerCase())) {
+    return { code: 'NOT_MARKDOWN', error: `Not a markdown file: ${given}` };
+  }
+  return null;
+}
+
+/**
  * Convert markdown to PDF using the appropriate tool.
  * - Marp slides: use marp-cli (style option ignored)
  * - Regular markdown: use md-to-pdf with optional style preset
@@ -167,24 +181,23 @@ export async function convertToPdf(inputPath, outputPath, styleArg, pdfOptionsPa
   } = deps;
 
   const resolved = path.resolve(inputPath);
-
-  const fileExists = await fs.access(resolved).then(() => true).catch(() => false);
-  if (!fileExists) {
-    console.error(`Error: File not found: ${inputPath}`);
+  const report = deps.report || {};
+  // 0.6.19: every failure names itself (code + error) so `--json` always
+  // prints {ok:false, code, error} — see runConvertJson.
+  const failure = (code, message) => {
+    report.code = code;
+    report.error = message;
+    console.error(`Error: ${message}`);
     return 1;
-  }
+  };
 
-  const ext = path.extname(resolved).toLowerCase();
-  if (!['.md', '.markdown'].includes(ext)) {
-    console.error(`Error: Not a markdown file: ${inputPath}`);
-    return 1;
-  }
+  const inputProblem = await checkMarkdownInput(resolved, inputPath);
+  if (inputProblem) return failure(inputProblem.code, inputProblem.error);
 
   const content = await fs.readFile(resolved, 'utf-8');
   const isMarpFile = isMarp(content);
   const defaultOutput = computeDefaultOutputPath(resolved);
   const finalOutput = outputPath ? path.resolve(outputPath) : defaultOutput;
-  const report = deps.report || {};
   report.input = resolved;
   report.output = finalOutput;
   report.marp = isMarpFile;
@@ -206,8 +219,7 @@ export async function convertToPdf(inputPath, outputPath, styleArg, pdfOptionsPa
     const preset = (deps.findPreset || findPreset)(styleArg);
     if (!preset) {
       const known = [...Object.keys(PRESETS), ...(deps.listPresets || listPresets)().map((p) => p.name)];
-      console.error(`Error: Style preset not found: ${styleArg}\n  Presets: ${known.join(', ')}\n  Or pass a CSS file path (e.g. ./my-style.css). See: mdv convert --list-styles`);
-      return 1;
+      return failure('STYLE_NOT_FOUND', `Style preset not found: ${styleArg}\n  Presets: ${known.join(', ')}\n  Or pass a CSS file path (e.g. ./my-style.css). See: mdv convert --list-styles`);
     }
     effectiveStyle = preset.css;
     effectivePdfOptions = pdfOptionsPath || preset.pdfOptions || undefined;
@@ -221,8 +233,7 @@ export async function convertToPdf(inputPath, outputPath, styleArg, pdfOptionsPa
   try {
     styleConfig = await resolveStyleFn(effectiveStyle);
   } catch {
-    console.error(`Error: Style not found: ${styleArg}`);
-    return 1;
+    return failure('STYLE_NOT_FOUND', `Style not found: ${styleArg}`);
   }
   try {
     styleConfig = {
@@ -233,8 +244,7 @@ export async function convertToPdf(inputPath, outputPath, styleArg, pdfOptionsPa
     const hint = err instanceof SyntaxError || /must be a JSON object/.test(err.message)
       ? 'not a JSON object file'
       : 'file not found (pass a path to a .json file, not JSON text)';
-    console.error(`Error: PDF options ${hint}: ${effectivePdfOptions}`);
-    return 1;
+    return failure('BAD_PDF_OPTIONS', `PDF options ${hint}: ${effectivePdfOptions}`);
   }
 
   return convertMarkdownToPdf(resolved, finalOutput, styleConfig, deps);
@@ -274,22 +284,33 @@ export async function runConvert({ values, positionals = [] }, { auto = false, h
   let styleArg;
   let pdfOptionsPath;
   const extra = {};
+  if (auto) {
+    // 0.6.19: a wrong input (a .pdf, a missing file) fails before any style
+    // is remembered for it.
+    const problem = await checkMarkdownInput(path.resolve(input), input);
+    if (problem) {
+      if (values.json) process.stdout.write(JSON.stringify({ ok: false, ...problem, input: path.resolve(input) }) + '\n');
+      else console.error(`Error: ${problem.error}`);
+      return 1;
+    }
+  }
   if (auto && (values.style || values.css)) {
     // `mdv pdf --style X`: X = a name from `mdv styles` (or its label,
-    // e.g. 提案書), a CSS path, or default. Remembered in the file's front
-    // matter so the screen shows the same style (src/styles/rememberStyle.js).
+    // e.g. 提案書), a CSS path, or default. Remembered for the file in the
+    // project's .mdv/state.json so the screen shows the same style
+    // (src/styles/rememberStyle.js; the .md is never written).
     const abs = path.resolve(input);
     const chosen = resolveStyleOption(abs, values.style || values.css);
     if (!chosen.ok) return styleFailure(values.json, 'STYLE_NOT_FOUND', chosen.error, { input: abs });
     const content = await fs.readFile(abs, 'utf-8').catch(() => null);
-    if (content !== null && !isMarp(content)) await rememberStyle(abs, chosen.value);
+    if (content !== null && !isMarp(content)) await rememberStyle(abs, chosen);
     styleArg = chosen.css || undefined;
     pdfOptionsPath = values['pdf-options'] || chosen.pdfOptions || undefined;
     extra.styleName = chosen.name;
     extra.styleReason = 'option';
   } else if (auto) {
-    // `mdv pdf`: the style remembered for the file (front matter, written
-    // by `mdv show/pdf --style`) or mdv.config.json — the same rule as the
+    // `mdv pdf`: the style remembered for the file (.mdv/state.json, by
+    // `mdv show/pdf --style`), a front matter css:, or mdv.config.json — the same rule as the
     // screen (src/styles/autoStyle.js). Never a silent unstyled PDF when
     // the project has styles to choose from.
     const abs = path.resolve(input);
@@ -322,7 +343,8 @@ export async function runConvert({ values, positionals = [] }, { auto = false, h
 function styleFailure(json, code, error, extra) {
   const presets = listPresets().map((p) => (p.label ? `${p.name} (${p.label})` : p.name));
   if (json) {
-    process.stdout.write(JSON.stringify({ ok: false, code, ...extra, presets, error }) + '\n');
+    // styles = what to pick from (name, the word people use, what it is for)
+    process.stdout.write(JSON.stringify({ ok: false, code, ...extra, styles: styleChoices(), presets, error }) + '\n');
   } else {
     console.error(`Error (${code}): ${error}`);
     if (extra.styleCandidates) console.error(`  Project CSS: ${extra.styleCandidates.join(', ')}`);
@@ -349,11 +371,17 @@ async function runConvertJson(input, output, styleArg, pdfOptionsPath, deps = {}
     console.log = origLog;
   }
   const result = { ok: code === 0, ...report, ...(deps.extra || {}) };
+  if (!result.ok) {
+    // 0.6.19: a failure always says what failed
+    result.code = result.code || 'PDF_FAILED';
+    result.error = result.error || 'PDF conversion failed (details on stderr)';
+  }
   if (report.output) {
     const stat = await fs.stat(report.output).catch(() => null);
     result.bytes = stat ? stat.size : null;
-    // 1s slack: some filesystems store mtime at 1s resolution.
-    result.fresh = !!stat && stat.mtimeMs >= startedAt - 1000;
+    // 1s slack: some filesystems store mtime at 1s resolution. A failed
+    // run never calls an older PDF fresh.
+    result.fresh = result.ok && !!stat && stat.mtimeMs >= startedAt - 1000;
     result.pages = stat ? await countPdfPages(report.output) : null;
   }
   (deps.write || ((line) => process.stdout.write(line)))(JSON.stringify(result) + '\n');

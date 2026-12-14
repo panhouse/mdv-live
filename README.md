@@ -158,22 +158,29 @@ mdv convert \
 
 `src/styles/report.example.css` と `src/styles/report.pdf-options.example.json` はサンプルです。必要に応じて任意の CSS / JSON ファイルを指定してください。
 
-#### `mdv show` / `mdv pdf` / `mdv styles`（AI エージェント向けの入口, 0.6.18）
+#### `mdv show` / `mdv pdf` / `mdv styles`（AI エージェント向けの入口, 0.6.18〜0.6.19）
 
 ```bash
 mdv styles --json                                              # 選べるスタイル（名前・呼び名・何向けか・場所）
 mdv show 04_提案/提案.md --style 提案書 --open --json            # 見せる画面に出す。スタイルはこのファイルに覚える
 mdv show 04_運営/ツリー.md --heading 第3回 --popout --json        # その見出しの節だけ別ウィンドウに（追従する）
+mdv show 04_運営/ツリー.md --heading 第3回 --popout --block --json   # その節の最初のコードブロックだけ（--block 2 で2つ目）
 mdv pdf 04_提案/提案.md --json                                   # 覚えたスタイルで PDF
 ```
 
-- `mdv show <file>`：`--open` が無ければ画面は変えず URL だけ返す（`status:"ready"`）。`--open` は最後に使ったウィンドウ1つに、
-  `--popout` は見出しの節を別ウィンドウに出し、**画面から返事が来て初めて** `status:"shown"`（来なければ非ゼロ）。
+- `mdv show <file>`：`--open` が無ければ画面は変えず URL だけ返す（`status:"ready"`・`shown:false`）。`--open` は最後に使った**見せる画面**1つに
+  （普通の画面は使わない。無ければ見せる画面を背面で開く）、`--popout` は見出しの節（`--block [n]` ならコードブロック1つ）を別ウィンドウに出し、
+  **画面から返事が来て初めて** `status:"shown"`・`shown:true`（来なければ非ゼロ）。出す前にファイルを読み直す。
   見出しが曖昧なら `HEADING_AMBIGUOUS`＋候補、無ければ `HEADING_NOT_FOUND`。`--json` は誤りも含めて必ず JSON 1行。
   サーバーは案件のフォルダ（`~/projects/<番号>_*` → git の root → 親フォルダ）で起こす。止めたり立て直したりしない。
-- `mdv show` が開く画面は見せる画面（`?view=present`）：ファイルの一覧・タブの帯・編集のボタンを出さず、文書とスタイルだけ。
-- スタイル：`--style`（名前・呼び名・CSS のパス・`default`）→ そのファイルに覚えた物（前文の `css:`。画面には出さない）→ `mdv.config.json` → 既定。
-  画面・画面の PDF ボタン・`mdv pdf` は同じ決まり。案件の `styles/` の CSS は勝手に当てず、決まらない時は `mdv pdf` が `STYLE_UNDECIDED`＋候補で止まる。
+- `mdv show` が開く画面は見せる画面（`?view=present`）：文書とスタイルだけを真ん中に広く出す。ファイルの一覧は読み込みもしない
+  （開く手段も無い）・タブの帯・編集のボタン・接続の表示・⌘K の検索・別ファイルへのリンク・未読の印・変更の確認モードの表示・Marp の発表者ノートは出さない。
+  横に長いコードブロックは折り返さず、枠に合わせて字を縮める（10px より小さくなる時は横に動かせる）。1度に1つの文書だけ。
+- スタイル：`--style`（名前・呼び名・CSS のパス・`default`）で選んだ物は、案件フォルダの `.mdv/state.json` に覚える（**md は書き換えない**）。
+  決まり：覚えた物 → 人が前文に書いた `css:`（読むだけ）→ `mdv.config.json` → 既定。CSS は案件の中かスタイルのフォルダの中の物だけ使う。
+  画面・画面の PDF ボタン・`mdv pdf`・別ウィンドウは同じ決まり。案件の `styles/` の CSS は勝手に当てず、決まらない時は `mdv pdf` が `STYLE_UNDECIDED`＋候補で止まる
+  （画面の PDF ボタンは今までどおり印刷に回る）。スタイルが決まらない・見つからない時の JSON には選べる一覧 `styles`（name・label・for）が付く。
+  前文として隠すのは、`---` の間が YAML の鍵（`css:` など）として読める時だけ（水平線で挟んだ表は本文として出る）。
   呼び名と説明はスタイルのフォルダの `styles.json`（`{"report": {"label": "提案書", "aliases": [...], "for": "..."}}`）。
 - `$MDV_OPENER`：ブラウザの代わりに URL を渡すコマンド（試験・別のブラウザ用）。
 - `mdv show` / `mdv pdf` を引数なしで打ち、同名のフォルダがある時は、従来どおりそのフォルダを表示する。

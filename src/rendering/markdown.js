@@ -5,6 +5,7 @@
 import MarkdownIt from 'markdown-it';
 import taskLists from 'markdown-it-task-lists';
 import { escapeHtml } from '../utils/html.js';
+import { blankFrontMatter } from './frontMatter.js';
 
 /**
  * markdown-it plugin: CJK + Unicode句読点で emphasis が壊れる問題を修正。
@@ -91,8 +92,6 @@ md.enable('strikethrough');
 // Enable task lists (checkboxes)
 md.use(taskLists);
 
-// Pattern to detect YAML frontmatter at start of file
-const FRONTMATTER_PATTERN = /^---\s*\n([\s\S]*?)\n---\s*(\n|$)/;
 
 // Pattern for Mermaid code blocks
 const MERMAID_PATTERN = /```mermaid\s*\n([\s\S]*?)\n```/g;
@@ -248,21 +247,10 @@ md.core.ruler.push('mdv_source_line', injectSourceLineRule);
  * @returns {{ content: string, mapLine: (line: number) => number }}
  */
 function convertFrontmatter(content) {
-  const identity = { content, mapLine: (line) => line };
-  // Check for standard frontmatter at start of file
-  const match = content.match(FRONTMATTER_PATTERN);
-  if (match) {
-    const frontmatter = match[1];
-    // Skip empty frontmatter (treat as horizontal rules instead)
-    if (!frontmatter.trim()) {
-      return identity;
-    }
-    const rest = content.slice(match[0].length);
-    const blank = '\n'.repeat(match[0].split('\n').length - 1);
-    return { content: blank + rest, mapLine: (line) => line };
-  }
-
-  return identity;
+  // 0.6.19: only a block that reads as YAML is front matter
+  // (rendering/frontMatter.js) — a table between two horizontal rules at the
+  // top of a file is content and stays.
+  return { content: blankFrontMatter(content), mapLine: (line) => line };
 }
 
 // Generate a per-render nonce to prevent placeholder collision with user content

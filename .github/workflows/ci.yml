@@ -7,6 +7,7 @@ on:
 
 jobs:
   test:
+    # hosted-ok: public リポジトリのため会社の実行機は使わない（外部の PR が会社の機械でコードを走らせないように）
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

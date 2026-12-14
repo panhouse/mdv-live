@@ -132,6 +132,14 @@ async function refreshCurrentTab() {
     } catch (e) {
         console.error('Failed to refresh tab:', e);
     }
+    // 0.6.19: the style `mdv show/pdf --style` remembers lives outside the
+    // .md (.mdv/state.json) — no file_update says it changed, so re-check
+    // on every refresh (focus, reconnect, a `mdv show`). No flicker when
+    // unchanged (PdfStyleManager compares the CSS).
+    if (state.tabs[state.activeTabIndex] === tab) {
+        state.docStyleReady = PdfStyleManager.syncDocStyle(tab);
+        await state.docStyleReady;
+    }
 }
 
 async function init() {
@@ -263,6 +271,15 @@ async function init() {
     // Initialize all managers
     ThemeManager.init();
     PresentView.init();
+    // 0.6.19: a present window never fetches the file list, never searches,
+    // never shows unread marks (after the wraps above, so it replaces them).
+    PresentView.seal({
+        fileTree: FileTreeManager,
+        search: SearchPalette,
+        unread: UnreadBadgesManager,
+        sidebar: SidebarManager,
+        review: ReviewModeManager
+    });
     PdfStyleManager.init();
     SidebarManager.init();
     ResizeHandler.init();
@@ -355,6 +372,9 @@ async function init() {
             /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href)) return;
 
         e.preventDefault();
+        // 0.6.19: the present window shows one document only — a link to
+        // another file would put that file (and its name) on a shared screen.
+        if (PresentView.on) return;
 
         // フラグメントを保持しつつパスを取り出す
         const hashIndex = href.indexOf('#');

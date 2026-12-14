@@ -146,3 +146,16 @@ export function listPresets(dirs = presetDirs()) {
   }
   return [...seen.values()];
 }
+
+/**
+ * The styles an agent can pick, for error / undecided JSON (0.6.19): the
+ * built-in default first, then every preset — name, the word people use
+ * (label) and what it is for. Same set `mdv styles --json` lists.
+ * @returns {{name: string, label: string|null, for: string}[]}
+ */
+export function styleChoices(dirs = presetDirs()) {
+  return [
+    { name: 'default', label: '標準', for: 'built-in (A4, 20mm margins)' },
+    ...listPresets(dirs).map((p) => ({ name: p.name, label: p.label, for: p.for })),
+  ];
+}

@@ -10,8 +10,18 @@
  */
 let marpCurrentSlide = 0;
 let marpKeyHandler = null;
+// 0.6.19: the open deck's slide switcher (set by ContentRenderer's
+// navigation) so `mdv show --heading` can turn to the slide it names.
+let marpGoToSlide = null;
 
 export function getCurrentSlide() { return marpCurrentSlide; }
 export function setCurrentSlide(index) { marpCurrentSlide = index; }
 export function getKeyHandler() { return marpKeyHandler; }
 export function setKeyHandler(handler) { marpKeyHandler = handler; }
+export function setGoToSlide(fn) { marpGoToSlide = fn; }
+/** @returns {boolean} whether a deck was open to turn */
+export function goToSlide(index) {
+    if (!marpGoToSlide) return false;
+    marpGoToSlide(index);
+    return true;
+}

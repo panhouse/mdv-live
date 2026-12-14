@@ -20,11 +20,15 @@ test.describe.configure({ mode: 'serial' });
 let fixtureDir;
 let server;
 const DOC = [
+  // a document's own <style> with !important (the 271 logic tree does this)
+  '<style>pre code{font-size:16.5px!important}</style>', '',
   '# 企画', '',
   '## 第2回（12/7）話の筋', '', '前回の話。', '',
   '## 第3回（12/14）話の筋', '',
   '```', '問い', '├── 答え', '└── やり方', '```', '',
-  '## 次の節', '', '後ろの段落。', ''
+  '## 次の節', '', '後ろの段落。', '',
+  '```', '├── ' + 'とても長い行の木の枝で、右の端まで続いて最後に終わりの印がある'.repeat(8) + '【終わり】', '```', '',
+  '[別のファイル](../顧客A社/秘密の議事録.md)', ''
 ].join('\n');
 
 test.beforeAll(async () => {
@@ -70,10 +74,45 @@ test('present view: only the document in its style — no other names, no tab ba
   await expect(page.locator('#shutdownBtn')).toBeHidden();
   await expect(page.locator('.toolbar-spacer')).toHaveText('企画.md');
   await expect(page).toHaveTitle('企画.md - MDV');
+  // no maker's words on a shared screen
+  await expect(page.locator('#statusText')).toBeHidden();
+  await expect(page.locator('#sidebarToggle')).toBeHidden();
+});
 
-  // one button still unfolds the list on purpose
-  await page.locator('#sidebarToggle').click();
-  await expect(page.locator('#fileTree')).toContainText('顧客A社');
+test('present view: the file list is never fetched — not in the DOM, not on the wire; ⌘K, ⌘B and links to other files are closed', async ({ page }) => {
+  const treeCalls = [];
+  page.on('request', (r) => { if (/\/api\/(tree|search)/.test(r.url())) treeCalls.push(r.url()); });
+  await page.goto(`${server.baseURL}/?path=${encodeURIComponent(FILE)}&view=present`);
+  await expect(page.locator('#content h1')).toHaveText(/企画/);
+  await page.keyboard.press('Meta+b');
+  await page.keyboard.press('Control+b');
+  await page.keyboard.press('Meta+k');
+  await page.keyboard.press('Control+k');
+  await page.locator('#content a', { hasText: '別のファイル' }).click();
+  await page.waitForTimeout(300);
+  const html = await page.content();
+  for (const name of ['顧客A社', '秘密の議事録', '顧客B社', '別件']) {
+    expect(html.replace(/href="[^"]*"/g, '')).not.toContain(name);
+  }
+  expect(treeCalls).toEqual([]);
+  await expect(page.locator('#content h1')).toHaveText(/企画/);
+  expect(page.url()).toContain('view=present');
+});
+
+test('present view: the document is centred and wide; a wide code block is shown whole (not cut, not wrapped)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${server.baseURL}/?path=${encodeURIComponent(FILE)}&view=present`);
+  const pre = page.locator('#content pre', { hasText: '【終わり】' });
+  await expect(pre).toBeVisible();
+  await expect.poll(() => pre.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  const lines = await pre.evaluate((el) => el.querySelector('code').getClientRects().length);
+  expect(lines).toBe(1); // one line box per source line → not wrapped
+  const box = await page.locator('#content .markdown-body').boundingBox();
+  const content = await page.locator('#content').boundingBox();
+  const left = box.x - content.x;
+  const right = content.x + content.width - (box.x + box.width);
+  expect(Math.abs(left - right)).toBeLessThan(24); // centred
+  expect(box.width).toBeGreaterThan(1000); // uses the window's width
 });
 
 test('an ordinary window is unchanged (file list shown)', async ({ page }) => {
@@ -94,7 +133,7 @@ test('--open goes to the most recently active window only, and is "shown" on its
 
   const r = await show({ open: true, heading: '第3回' });
   expect(r.code).toBe(0);
-  expect(r.out).toMatchObject({ status: 'shown', view: 'main', window: 'existing', heading: '第3回（12/14）話の筋', styleReason: 'remembered' });
+  expect(r.out).toMatchObject({ status: 'shown', view: 'main', window: 'existing', heading: '第3回（12/14）話の筋', styleReason: 'front-matter' });
   await expect(first.locator('#content h2').nth(1)).toHaveText(/第3回/);
   await expect(second.locator('#content h1')).toHaveCount(0);
   await first.close();
