@@ -15,6 +15,8 @@
  */
 
 import { createServer as createNetServer } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
@@ -227,7 +229,11 @@ async function runViewer({ values, positionals }) {
   const config = await loadConfig(rootDir);
 
   const port = parseInt(values.port, 10) || config.port || DEFAULT_PORT;
-  const depth = parseInt(values.depth, 10) || config.depth || DEFAULT_DEPTH;
+  // Started in the home folder, watching 3 levels down means ~/Library and
+  // every project: too many files to watch (EMFILE). Watch the top level
+  // only; files opened in a window are still watched (src/watcher.js).
+  const atHome = path.resolve(rootDir) === os.homedir();
+  const depth = parseInt(values.depth, 10) || config.depth || (atHome ? 0 : DEFAULT_DEPTH);
   const openBrowser = values['no-browser']
     ? false
     : typeof config.open === 'boolean'

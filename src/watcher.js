@@ -3,6 +3,7 @@
  */
 
 import chokidar from 'chokidar';
+import os from 'os';
 import fs from 'node:fs/promises';
 import path from 'path';
 import {
@@ -36,8 +37,16 @@ const TREE_CHANGE_EVENTS = ['add', 'unlink', 'addDir', 'unlinkDir'];
 export function setupWatcher(rootDir, wss, options = {}) {
   const { depth = 3, journal } = options;
 
+  // Started from the home folder, the watcher used to walk ~/Library and hit
+  // sockets (SingletonSocket, app group containers) that cannot be watched,
+  // printing an error with a stack for each one without end. Skip macOS's
+  // ~/Library, and anything that is neither a file nor a folder.
+  const homeLibrary = path.join(os.homedir(), 'Library');
+  const skipUnwatchable = (p, stats) =>
+    p === homeLibrary || (stats !== undefined && !stats.isFile() && !stats.isDirectory());
+
   const watcher = chokidar.watch(rootDir, {
-    ignored: CHOKIDAR_IGNORED,
+    ignored: [...CHOKIDAR_IGNORED, skipUnwatchable],
     persistent: true,
     ignoreInitial: true,
     depth,
@@ -234,8 +243,30 @@ export function setupWatcher(rootDir, wss, options = {}) {
     watcher.on(event, broadcastTreeUpdate);
   }
 
+  // A file a window has open is always watched, even when it sits deeper
+  // than `depth` (e.g. the server started in the home folder, where only the
+  // top level is watched): add it to chokidar when a window starts watching.
+  const addedForWindows = new Set();
+  wss.on?.('mdv:watches', () => {
+    for (const watches of wss.clientWatches?.values() ?? []) {
+      for (const rel of watches) {
+        const abs = path.resolve(rootDir, rel);
+        if (addedForWindows.has(abs)) continue;
+        if (abs !== rootDir && !abs.startsWith(rootDir.endsWith(path.sep) ? rootDir : rootDir + path.sep)) continue;
+        addedForWindows.add(abs);
+        watcher.add(abs);
+      }
+    }
+  });
+
+  // One line per kind of error, not a stack per path: a folder with many
+  // unwatchable entries must not flood the terminal.
+  const reportedErrors = new Set();
   watcher.on('error', (err) => {
-    console.error('Watcher error:', err);
+    const key = err?.code || err?.message || String(err);
+    if (reportedErrors.has(key)) return;
+    reportedErrors.add(key);
+    console.error(`Watcher error (${key}): ${err?.path || err?.message || err} — later ones of this kind are not shown`);
   });
 
   return watcher;
