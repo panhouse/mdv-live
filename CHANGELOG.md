@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.36] - 2026-12-14
+
+### Added
+
+- `mdv show <md> --heading <見出し> [--block n] --popout --url-only`：ウィンドウを開かず・開いている画面にも送らず、節（コードブロック）の別ウィンドウの URL（`--popout` が開く物と同じ・リンクの止めと接続先の見張りつき）を JSON の `url` で返す（`status:"url"`・`shown:false`）。Codex・ChatGPT のアプリ内のブラウザ（1枚）では `--popout` が右側に出ず Chrome に出ていた → この URL を新しいタブで開けば「全体のタブ＋節のタブ」の2つで使える。`--popout` なしで付けると誤り（`USAGE`）。既定の `--popout` は変えない。
+
 ## [0.6.35] - 2026-12-14
 
 ### Fixed

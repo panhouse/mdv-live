@@ -23,6 +23,7 @@ import WebSocket from 'ws';
 import { startTestServer } from './helpers/server.js';
 import { buildUrl, isInside, pickServer, prepareShowArgv, runShow } from '../src/cli/show.js';
 import { commands, defaultCommand, resolveCommand } from '../src/cli/registry.js';
+import { UsageError } from '../src/cli/errors.js';
 import { readFrontMatter, resolveAutoStyle } from '../src/styles/autoStyle.js';
 import { readRememberedStyle } from '../src/styles/rememberStyle.js';
 import { matchFrontMatter } from '../src/rendering/frontMatter.js';
@@ -270,6 +271,27 @@ describe('mdv show (CLI)', () => {
     const fresh = await run({ popout: true, heading: '第3回' }, [{ ok: false, code: 'NO_WINDOW' }, { ok: true }]);
     assert.strictEqual(fresh.opened.length, 1);
     assert.match(fresh.opened[0].u, /^http:\/\/localhost:9001\/static\/popout\.html\?/);
+  });
+
+  it('0.6.36 --popout --url-only: no window opened, none asked — only the pop-out\'s URL (status "url", shown:false)', async () => {
+    const r = await run({ popout: true, 'url-only': true, heading: '第3回' });
+    assert.strictEqual(r.code, 0);
+    assert.strictEqual(r.posts.length, 0);
+    assert.strictEqual(r.opened.length, 0);
+    assert.deepStrictEqual({ status: r.out.status, shown: r.out.shown, view: r.out.view }, { status: 'url', shown: false, view: 'popout' });
+    // the same URL --popout opens (the pop-out page, its guards included)
+    const opened = await run({ popout: true, heading: '第3回' }, [{ ok: false, code: 'NO_WINDOW' }, { ok: true }]);
+    assert.strictEqual(r.out.url, opened.opened[0].u);
+    const blk = await run({ popout: true, 'url-only': true, heading: '第3回', block: '' });
+    assert.strictEqual(JSON.parse(new URL(blk.out.url).searchParams.get('a')).kind, 'block');
+    assert.strictEqual(blk.out.block.index, 1);
+    assert.strictEqual(blk.posts.length + blk.opened.length, 0);
+  });
+
+  it('0.6.36 --url-only without --popout is a usage error (nothing touched)', async () => {
+    for (const values of [{ 'url-only': true }, { 'url-only': true, open: true }]) {
+      await assert.rejects(() => run(values), (e) => e instanceof UsageError && /--url-only is for --popout/.test(e.message));
+    }
   });
 
   it('headings: several partial matches = HEADING_AMBIGUOUS with candidates; none = HEADING_NOT_FOUND; nothing is touched', async () => {

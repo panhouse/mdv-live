@@ -10,7 +10,7 @@ mdv（npm の `mdv-live`）は、エージェントが書いた Markdown を、�
 - 必ず `--json` を付ける。標準出力は JSON 1行だけ（誤りの時も）。成功は「終了コード 0」と下の「成功の印」の両方、失敗は「終了コードが非ゼロ」と JSON の `code` で見る。失敗した `mdv style` は何も書き換えていない。
 - サーバーの起動・ポートは `mdv show` が決める。自分で `mdv <フォルダ>` を起こさない。動いているサーバーを止めない（`mdv -k` を打たない）。例外：Codex など枠（サンドボックス）の中の AI はサーバーを起こせない（`SERVER_START_DENIED`）＝枠の外で `mdv <案件フォルダ> --no-browser` を立ててから `mdv show` を使う。
 - 人に CSS を書かせない。スタイルを決めるのはエージェントの `mdv style` だけ。
-- 入っているかは `mdv --version`（0.6.34 以上）。無ければ `npm install -g mdv-live`。
+- 入っているかは `mdv --version`（0.6.36 以上）。無ければ `npm install -g mdv-live`。
 
 ## 見せる順（毎回この順。先に `--open` を打たない＝素の見た目が相手の画面に出る）
 
@@ -27,6 +27,7 @@ PDF は 1・2 の後に `mdv pdf <md> [-o <out.pdf>] --json`（成功の印 `ok:
 | 見せる | `mdv show <md> [--heading <見出し>] --open --json` | `shown:true` |
 | 節だけ別ウィンドウで | `mdv show <md> --heading <見出し> --popout --json` | `shown:true`・`view:"popout"` |
 | コードブロック1つだけ別ウィンドウで | `mdv show <md> [--heading <見出し>] --popout --block [n] --json` | 同上 |
+| アプリ内のブラウザ（Codex・ChatGPT）で節を別タブに | 上の2つに `--url-only` を足し、返った `url` を新しいタブで開く（mdv はウィンドウを開かない） | `status:"url"`・`url` |
 | URL だけ（画面は変えない） | `mdv show <md> --json` | `status:"ready"`・`url` |
 | 案件の既定を決める | `mdv style <フォルダ> <名前> --json` | `ok:true`・`effective:true` |
 | 決めたスタイルを外す | `mdv style <md かフォルダ> --unset --json` | `ok:true` |
