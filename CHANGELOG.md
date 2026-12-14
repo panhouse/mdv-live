@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.7.1] - 2026-12-15
 
-- README を 0.7.0 の使い方に合わせた（コードの変更なし）。先頭を「Claude Code（や Codex）に頼むだけ」にし、貼る一言は `mdv --help` から同梱の `docs/agent.md` を毎回読む短い SKILL.md を置く形にした（写しが古いまま残らない）。コマンドの説明は後ろの早見にまとめ、今の `mdv style`／`mdv styles new`／`mdv show --popout`／`mdv pdf` と、入れた直後のスタイルは `default`（標準）だけである事に合わせた。
+- README を 0.7.0 の使い方に合わせた。先頭を「Claude Code（や Codex）に頼むだけ」にし、貼る一言は `mdv --help` から同梱の `docs/agent.md` を毎回読む短い SKILL.md を置く形にした（写しが古いまま残らない）。コマンドの説明は後ろの早見にまとめ、今の `mdv style`／`mdv styles new`／`mdv show --popout`／`mdv pdf` と、入れた直後のスタイルは `default`（標準）だけである事に合わせた。
+
+- 依存を上げ、`npm audit --omit=dev` を 0 件に戻した（express 4.22.3・qs、overrides で PDF 用の puppeteer-core を 26 系に、KaTeX を 0.19 系にそろえた）。
 
 ## [0.7.0] - 2026-12-15
 

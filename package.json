@@ -74,5 +74,9 @@
     "eslint": "^10.6.0",
     "html2pdf.js": "^0.14.0",
     "mermaid": "^11.15.0"
+  },
+  "overrides": {
+    "puppeteer-core": "^26.1.0",
+    "katex": "^0.19.1"
   }
 }
