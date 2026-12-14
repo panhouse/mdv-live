@@ -37,6 +37,8 @@ test.beforeAll(async () => {
     'swap/doc.md': '# 節\n\n```\nA社のブロック\nA社の2行目\n```\n\n```\nB社のブロック\nB社の2行目\n```\n',
     'wide/doc.md': '---\ncss: ./look.css\n---\n# 広い\n\n```\n├── ' + '長い木の枝'.repeat(40) + '【終わり】\n```\n',
     'wide/look.css': 'h1 { color: rgb(9, 8, 7); }',
+    '顧客Z社_秘/doc.md': '---\ncss: ./look.css\n---\n# 見せる資料\n',
+    '顧客Z社_秘/look.css': 'h1 { color: rgb(1, 2, 3); }',
   });
   server = await startServer(dir);
 });
@@ -207,4 +209,11 @@ test('carbon 4: pop-out of one code block — fits the width by default and wear
   await expect.poll(() => pop.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   await expect(pop.locator('#popoutBody')).toHaveClass(/pdf-style-preview/);
   await pop.close();
+});
+
+test('dogfood 0.6.20: the present window\'s DOM carries no folder name, even on the document style element', async ({ page }) => {
+  await page.goto(present('顧客Z社_秘/doc.md'));
+  await expect(page.locator('#content h1')).toHaveCSS('color', 'rgb(1, 2, 3)');
+  const html = await page.evaluate(() => document.documentElement.outerHTML);
+  expect(html.includes('顧客Z社_秘')).toBe(false);
 });

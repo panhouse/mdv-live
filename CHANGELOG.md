@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.21] - 2026-12-14
+
+### Fixed — dogfood（0.6.20 を実の CLI と画面で通した）
+
+- `mdv pdf`（と普通の画面の PDF ボタン）：ページより横に長いコードブロック（罫線のツリー）の右が PDF で切れていた（文字は PDF の中に在るが見えない）→ 見せる画面と同じく、字を縮めてページの幅に収める。収まるブロックの字はそのまま。
+- 見せる画面：文書のスタイルの `<style>` に `data-path`（フォルダ名入りのパス）が付いていた（画面には出ないが DOM に残る）→ 付けない。
+
 ## [0.6.20] - 2026-12-14
 
 ### Fixed — 点検（Astra 2回目）と dogfood で見つかった物

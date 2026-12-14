@@ -16,6 +16,7 @@ import { randomUUID } from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import { createRequire } from 'module';
+import { fileURLToPath } from 'url';
 import { resolvePdfOptions } from '../styles/index.js';
 import { pdfSource } from '../rendering/frontMatter.js';
 
@@ -27,6 +28,9 @@ const highlightStylesheet = path.resolve(
   'styles',
   'atom-one-dark.css',
 );
+
+// Runs in the md-to-pdf page: wide code shrinks to the page instead of being clipped.
+const FIT_WIDE_CODE_SCRIPT = fileURLToPath(new URL('./pdfFitWideCode.browser.js', import.meta.url));
 
 const PDF_EXPORT_TIMEOUT_MS = 180000;
 
@@ -155,7 +159,11 @@ export async function exportMarkdownPdf(inputPath, outputPath, options = {}) {
 
   try {
     // 0.6.20: the same front matter rule as the screen (rendering/frontMatter.js)
-    await fs.writeFile(tempSourcePath, pdfSource(await fs.readFile(inputPath, 'utf-8')));
+    // 0.6.21: our own front matter (the md's own is already blanked by
+    // pdfSource) carries the script that shrinks wide code to the page.
+    await fs.writeFile(tempSourcePath,
+      `---\nscript:\n  - path: ${JSON.stringify(FIT_WIDE_CODE_SCRIPT)}\n---\n`
+      + pdfSource(await fs.readFile(inputPath, 'utf-8')));
 
     const args = [tempSourcePath, '--pdf-options', JSON.stringify(pdfOptions)];
 
