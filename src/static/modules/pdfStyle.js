@@ -15,6 +15,11 @@ import { MDVApi } from '../lib/apiClient.js';
 import { scopeCss } from '../lib/scopeCss.js';
 import { PresentView } from './presentView.js';
 
+// Which file the <style id="doc-style-css"> belongs to. 0.6.21: kept in
+// memory, not as a data-path attribute — the present window is shown to the
+// other side and its DOM must not carry folder names (dogfood 2026-12-14).
+const docStyleOwner = new WeakMap();
+
 export const PdfStyleManager = {
     scopedCssId: 'pdf-style-preview-css',
     _renderActive: null,
@@ -96,7 +101,7 @@ export const PdfStyleManager = {
         // 0.6.20: another file's CSS comes off BEFORE this file's is fetched
         // — while it loads (or if it never does) the new document must not
         // wear the previous one (A社's `h1::before` on B社's page).
-        if (old && (!tab || old.dataset.path !== tab.path)) old.remove();
+        if (old && (!tab || docStyleOwner.get(old) !== tab.path)) old.remove();
         if (!tab || tab.fileType !== 'markdown' || tab.isMarp || this.hasPanelStyle()) {
             if (old) old.remove();
             this.docStyle = null;
@@ -134,7 +139,7 @@ export const PdfStyleManager = {
         const style = document.createElement('style');
         style.id = this.docStyleId;
         style.dataset.name = data.name || '';
-        style.dataset.path = tab.path;
+        docStyleOwner.set(style, tab.path);
         style.textContent = scoped;
         if (current) current.replaceWith(style);
         else document.head.appendChild(style);
