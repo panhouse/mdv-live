@@ -44,7 +44,7 @@ JSON に `warning` が在れば、使い回したサーバーが別のスタイ�
 ## 決まり
 
 - `--heading <見出し>` は `#` を付けない見出しの字。完全一致 → 無ければその字を含む見出しが1つならそれ。決まらなければ画面に触らず `HEADING_AMBIGUOUS`／`HEADING_NOT_FOUND` と `candidates` を返す＝会話に合う物を選んで打ち直す。`A > 概要`（道筋）の形の候補をそのまま渡せるのは `--popout` の時だけ。
-- `--popout` は、その見出しから次の同じ深さか浅い見出しの手前までを別ウィンドウに出す（`--heading` か `--block` が要る・`--open` と一緒に付けない）。`--block [n]` は `--heading` が在ればその節の n 番目、無ければファイルの n 番目、番号なし＝1。同じ部分は同じウィンドウ、別の部分は別のウィンドウ。
+- `--popout` は、その見出しから次の同じ深さか浅い見出しの手前までを別ウィンドウに出す（`--heading` か `--block` が要る・`--open` と一緒に付けない）。`--block [n]` は `--heading` が在ればその節の n 番目、無ければファイルの n 番目、番号なし＝1。同じ部分は同じウィンドウ、別の部分は別のウィンドウ。Marp のスライドの節は別ウィンドウに出せない（`USAGE`）＝`--heading <見出し> --open` で出す。
 - スタイルの決める順は 前文の `css:` → `mdv style <md>` で覚えた物（案件の `.mdv/state.json`。md は書き換えない）→ `mdv.config.json`（md のフォルダから案件のフォルダまで）→ 既定。`styleReason` はどこから読んだか（`front-matter`／`remembered`／`mdv.config.json`／`default`／`undecided`。`mdv show/pdf --style` を付けた時だけ `option`）。
 - 案件＝`~/projects/<案件>`、無ければ git の root、無ければ md のフォルダ。CSS も PDF の設定（`pdfOptions`・前文の `pdf-options:`）も案件の中かスタイルの置き場の物しか使わない。`mdv style <フォルダ>` は `~/projects/<案件>` の中だけ、`mdv style <md>` もリンクで別の案件を指すフォルダ越しには書かない（どちらも `OUTSIDE_PROJECT`）。
 - 新しいスタイルの名前は英数字・`-`・`_` だけ（日本語・`default` は不可。日本語の呼び名は `--label`）。元のスタイルの CSS は直接直さない（それを使う全部の文書が変わる）。

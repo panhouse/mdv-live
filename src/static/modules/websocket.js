@@ -56,6 +56,7 @@ import { FileTreeManager } from './fileTree.js';
 import { applyRenderedFile } from './renderedFile.js';
 import { PdfStyleManager } from './pdfStyle.js';
 import { createServerIdentity, SERVER_CHANGED_TEXT } from '../lib/serverIdentity.js';
+import { stopRequests, setServerId, whenServerChanged } from '../lib/apiClient.js';
 
 export const WebSocketManager = {
     _contentRenderer: null,
@@ -75,6 +76,10 @@ export const WebSocketManager = {
     /** The id /api/info gave when the page loaded (the server the first files came from). */
     learnServer(id) {
         this._identity.learn(id);
+        // 0.6.41: every write names it; a write refused as another
+        // server's (409 SERVER_CHANGED) stops this window like the socket would
+        setServerId(id);
+        whenServerChanged(() => { if (!this.stopped) this._stop(); });
     },
 
     /** May the window re-read its file now? (refreshCurrentTab — focus, reconnect, show) */
@@ -85,6 +90,9 @@ export const WebSocketManager = {
     _stop() {
         this.stopped = true;
         this.verified = false;
+        // 0.6.41: nothing more is asked of that server — no ⌘E autosave
+        // over its file of the same name, no file from the sidebar.
+        stopRequests(SERVER_CHANGED_TEXT);
         if (state.ws) {
             state.ws.onclose = null;
             state.ws.close();

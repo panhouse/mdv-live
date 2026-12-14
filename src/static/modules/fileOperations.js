@@ -9,7 +9,7 @@ import { elements } from './dom.js';
 import { updateTabPaths } from './utils.js';
 import { DialogManager } from './dialog.js';
 import { TabManager } from './tabs.js';
-import { MDVApi } from '../lib/apiClient.js';
+import { MDVApi, requestsStopped, writeHeaders, reportStatus } from '../lib/apiClient.js';
 
 export const FileOperationsManager = {
     async createDirectory(parentPath) {
@@ -83,6 +83,8 @@ export const FileOperationsManager = {
 
     async upload(targetPath, files) {
         if (!files || files.length === 0) return;
+        // 0.6.41: another folder's server now (lib/apiClient.js stopRequests)
+        if (requestsStopped()) return;
 
         elements.uploadOverlay.classList.remove('hidden');
         elements.uploadProgressFill.style.width = '0%';
@@ -97,6 +99,8 @@ export const FileOperationsManager = {
         try {
             const xhr = new XMLHttpRequest();
             xhr.open('POST', '/api/upload');
+            // 0.6.41: names the server this window shows (lib/apiClient.js)
+            for (const [k, v] of Object.entries(writeHeaders())) xhr.setRequestHeader(k, v);
 
             xhr.upload.onprogress = (e) => {
                 if (e.lengthComputable) {
@@ -111,6 +115,7 @@ export const FileOperationsManager = {
                 if (xhr.status !== 200) {
                     try {
                         const result = JSON.parse(xhr.responseText);
+                        reportStatus(xhr.status, result.code);
                         alert('Error: ' + (result.detail || result.error || 'Upload failed'));
                     } catch {
                         alert('Error: Upload failed');

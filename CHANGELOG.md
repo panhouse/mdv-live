@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.42] - 2026-12-14
+
+### Fixed
+
+- 0.7.0 の前の CLI とサーバーの点検の6件（別の案件を出す・書く・落ちる）。サーバーが動いている番号で2台目の `mdv <フォルダ> --no-browser -p <番号>` を立てると `EADDRINUSE` で落ちていた（空きの判定が `[::]` で listen し、macOS では `127.0.0.1` が使用中でも空きと見ていた）→ サーバーと同じ `127.0.0.1` で判定し、次の番号へ進む（mdv 以外が使う番号での `mdv show` も同じ）。CSS の隣の `pdf-options-<名前>.json`／`pdf-options.json` が別の案件へのリンクでも使われていた（画面の PDF のボタンも）、`mdv pdf --pdf-options` に案件の境の検査が無かった → どちらも案件かスタイルの置き場の中だけ（外は `STYLE_NOT_FOUND`／`OUTSIDE_PROJECT`）。案件 A の中の別の案件 B へのリンク越しの md に、`mdv show` が B 全体のサーバーを立て、`mdv pdf` が B の PDF を上書きし、`mdv style` が A の設定として成功していた／別の案件へのリンクの下のサブフォルダで `mdv style`・`mdv pdf --style` が B に `.mdv/state.json` を書いていた → リンクの先が別の案件なら `mdv style`・`mdv show`・`mdv pdf` は `OUTSIDE_PROJECT` で何もしない（実体のパスで打ち直す）。`~/projects` 自体がリンクの環境で `mdv style <フォルダ>` が常に `OUTSIDE_PROJECT`、`mdv style <md>` で決めたスタイルが `mdv show` で外れていた → リンクの先のパスも同じ案件と見る。HTML の見出し（表紙の `<div><h1>…</h1></div>`）を含む md で `--heading … --popout`（`--url-only` も）が開けない URL を返していた → 見出しの道筋に HTML の見出しも数える（別ウィンドウが DOM の見出しを全部数えるのに合わせる。`--heading` の候補には入れない）。
+
+## [0.6.41] - 2026-12-14
+
+### Fixed
+
+- 0.7.0 の前の画面の点検（Carbon）の6件。見せる画面と別ウィンドウで、Mermaid の図のリンク（`click N "/B/x.md"`＝SVG の `xlink:href`）が止まらず別の案件のファイルとファイル一覧が出ていた → `xlink:href` と `<area href>` も同じく止める。見せる画面で Marp のスライドの発表者ツール（ボタンと P）が開き、スピーカーノートが出ていた → 見せる画面にはボタンを出さず、P も効かない。普通の画面で「接続先が変わりました」の後、⌘E の自動保存が別の案件の同じ名前の md を上書きし、左の一覧から別の案件のファイルが開き、帯が上の操作の列を隠していた → その画面からはサーバーに何も頼まない（保存・ファイル・一覧・アップロード・停止）・帯の分だけ画面を下げる。帯が出る前の数秒の保存も、画面からの書き込み（保存・削除・フォルダ作成・移動・アップロード・ノート）に最初に受け取ったサーバーの印（`X-Mdv-Server`）を付け、サーバーは自分の印と違えば何も書かずに 409 `SERVER_CHANGED` を返し、画面はそれで帯を出す（印の無い頼み＝CLI と読むだけの頼みは今のまま）。見せる画面で罫線の構成図（箱と矢印の図）が木として折り返され、右が切れて横にも送れなかった → 字の後ろにも罫線のある図は折り返さず横に送る（別ウィンドウは窓の幅に縮める）。macOS の濁点つきのファイル名（NFD）を `mdv show` で開くと書き換えに追従しなかった → 見張りのパスを NFC でそろえて照らす。Marp のスライドに `mdv show --heading … --popout` を打つと、体裁の崩れた1枚だけの別ウィンドウで成功を返していた → `USAGE` で失敗し `--open` を案内する（スライドの節は別ウィンドウで正しく出せないため、出さずに止めるのが一番簡単）。
+
 ## [0.6.39] - 2026-12-14
 
 ### Fixed

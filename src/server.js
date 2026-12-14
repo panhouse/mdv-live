@@ -123,6 +123,15 @@ export function createMdvServer(options) {
   app.use(express.urlencoded({ extended: true, limit: JSON_BODY_LIMIT }));
   app.use('/static', express.static(STATIC_DIR));
 
+  // 0.6.41: a window's write names the server it learned first
+  // (X-Mdv-Server, lib/apiClient.js). Another id = another folder's server
+  // took the port before the window noticed — write nothing. No header (the
+  // CLI, an older window) and reads are not checked.
+  app.use(['/api/file', '/api/mkdir', '/api/move', '/api/upload', '/api/marp/decks'], (req, res, next) => {
+    const sent = req.get('X-Mdv-Server');
+    if (req.method === 'GET' || req.method === 'HEAD' || !sent || sent === app.locals.serverId) return next();
+    return sendError(res, mkError('SERVER_CHANGED', 'this window shows another folder\'s server — nothing was written'));
+  });
   setupApiRoutes(app, { port });
 
   // Body-parser error handler (size limit, malformed JSON) must come AFTER

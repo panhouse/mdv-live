@@ -288,7 +288,8 @@ async function init() {
         unread: UnreadBadgesManager,
         sidebar: SidebarManager,
         review: ReviewModeManager,
-        editor: EditorManager
+        editor: EditorManager,
+        presenter: PresenterView
     });
     SidebarManager.init();
     ResizeHandler.init();
