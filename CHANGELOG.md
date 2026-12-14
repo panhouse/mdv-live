@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.38] - 2026-12-14
+
+### Fixed
+
+- GitHub Actions の「Unit / API tests」が 0.6.35 から main でほぼ毎回赤だった（`file_update` と `files_changed` の試験が時間切れ）→ 原因は、試験がサーバーを立てた直後、ファイルの見張り（chokidar）が最初の走査を終える前に md を書いていた事。走査の前の書き込みは後から届く事が無い（遅れでなく失われる）ため、待つ秒を延ばしても直らない。`createMdvServer()` が見張りの走査の終わりを `watching`（Promise）で返し、試験のサーバー（`tests/helpers/server.js`）は起動の後にそれを待つ。サーバーの起動（listen）は待たせない（大きなフォルダでは走査に数分かかる）。同じ赤は 0.6.34 でも出る＝0.6.35 のスタイルの見張りが md の更新を奪っているのではない。
+
 ## [0.6.37] - 2026-12-14
 
 ### Fixed

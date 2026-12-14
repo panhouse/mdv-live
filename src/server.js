@@ -145,6 +145,12 @@ export function createMdvServer(options) {
 
   const wss = setupWebSocket(server, { serverId: app.locals.serverId });
   const watcher = setupWatcher(app.locals.rootDir, wss, { depth, journal: app.locals.changeJournal });
+  // 0.6.38: resolves once chokidar's initial scan is done. Before that a
+  // write to a file the scan has not reached yet is never reported (the
+  // watcher only hears changes to what it already watches). listen() does
+  // not wait for it — on a large root the scan takes minutes — but anything
+  // that writes right after start() and expects file_update must await it.
+  const watching = new Promise((resolve) => watcher.once('ready', resolve));
 
   // 0.6.29: open windows follow a style change (.mdv/state.json,
   // mdv.config.json, the CSS) without redrawing the document.
@@ -186,7 +192,7 @@ export function createMdvServer(options) {
     });
   }
 
-  return { app, server, watcher, wss, port, start, stop };
+  return { app, server, watcher, watching, wss, port, start, stop };
 }
 
 export default createMdvServer;

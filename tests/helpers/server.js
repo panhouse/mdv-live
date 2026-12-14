@@ -103,6 +103,10 @@ export async function startTestServer({ files = {}, depth } = {}) {
     ...(depth !== undefined ? { depth } : {}),
   });
   await server.start();
+  // Tests write right after this returns and wait for file_update /
+  // files_changed; a write before the watcher's initial scan is done is
+  // lost for good (CI red, 0.6.35-0.6.37), so wait for the scan, not a time.
+  await server.watching;
 
   const baseUrl = `http://localhost:${port}`;
 
