@@ -207,7 +207,7 @@ export function setupWatcher(rootDir, wss, options = {}) {
  
     // 0.6.19: a file deleted and written again arrives as unlink+add, never
     // 'change' — windows still watching it (a pop-out) must get the new text.
-    const watched = wss.clientWatches && [...wss.clientWatches.values()].some((w) => w.has(relativePath));
+    const watched = wss.isWatched && wss.isWatched(relativePath);
     if (!watched) return;
     try {
       const relativeDir = path.dirname(relativePath);
