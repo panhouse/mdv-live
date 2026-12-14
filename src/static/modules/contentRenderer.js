@@ -19,6 +19,7 @@
  */
 import { state } from './state.js';
 import { elements } from './dom.js';
+import { scopeInlineStyles } from '../lib/scopeCss.js';
 import { escapeHtml, getFileIcon } from './utils.js';
 import { getCurrentSlide, setCurrentSlide, getKeyHandler, setKeyHandler, setGoToSlide } from './marpState.js';
 import { PresentView } from './presentView.js';
@@ -35,7 +36,12 @@ export const ContentRenderer = {
                 : fileType === 'markdown'
                     ? 'markdown-body pdf-style-preview'
                     : 'markdown-body';
-            elements.content.innerHTML = `<div class="${containerClass}">${htmlContent}</div>`;
+            // Scope before connecting: even a transient <style> can fetch @import.
+            const container = document.createElement('div');
+            container.className = containerClass;
+            container.innerHTML = htmlContent;
+            if (fileType === 'markdown') scopeInlineStyles(container);
+            elements.content.replaceChildren(container);
 
             elements.content.querySelectorAll('pre code').forEach(block => {
                 hljs.highlightElement(block);

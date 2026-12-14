@@ -685,6 +685,18 @@ body:has(#serverChangedNotice) .container { margin-top: 40px; height: calc(100vh
    Markdown Body
    ============================================================ */
 
+/* A fixed element in Markdown belongs to its page, including in a pop-out. */
+@media screen {
+    /* Keep the box itself in flow even for body { position: fixed }.
+       A neutral transform anchors descendants without clipping wide tables
+       or changing how the first and last margins collapse. */
+    #content > .markdown-body.pdf-style-preview,
+    #popoutBody.markdown-body.pdf-style-preview {
+        position: static !important;
+        transform: translate(0) !important;
+    }
+}
+
 .markdown-body {
     max-width: 900px;
     line-height: 1.7;
