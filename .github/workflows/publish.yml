@@ -1,0 +1,53 @@
+name: Publish to npm
+
+# v で始まるタグ（例 v0.7.3）を push すると npm に出す。
+# 鍵（トークン）は使わず、npm の trusted publishing（OIDC）で出す。
+# npmjs.com の mdv-live の設定で、このファイル名（publish.yml）を信頼先に登録してある。
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    # hosted-ok: public リポジトリのため持ち時間は無料。npm の trusted publishing は自前の実行機に未対応（docs.npmjs.com/trusted-publishers）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: npm
+
+      - name: Use npm 11.5.1 or later (trusted publishing)
+        run: npm install -g npm@latest && npm -v
+
+      - name: Tag matches package.json version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          v=$(node -p "require('./package.json').version")
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != package.json v$v"; exit 1; }
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Relax AppArmor userns restriction for Chrome sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Unit / API tests
+        run: npm test
+
+      - name: Publish
+        run: npm publish --access public
