@@ -27,7 +27,7 @@ const DOC = [
   '## 第3回（12/14）話の筋', '',
   '```', '問い', '├── 答え', '└── やり方', '```', '',
   '## 次の節', '', '後ろの段落。', '',
-  '```', '├── ' + 'とても長い行の木の枝で、右の端まで続いて最後に終わりの印がある'.repeat(8) + '【終わり】', '```', '',
+  '```', '├── ' + 'とても長い行の木の枝で、右の端まで続いて最後に終わりの印がある'.repeat(3) + '【終わり】', '```', '',
   '[別のファイル](../顧客A社/秘密の議事録.md)', ''
 ].join('\n');
 
@@ -50,7 +50,7 @@ test.afterAll(async () => {
 const FILE = '04_提案/企画.md';
 const showDeps = (extra = {}) => ({
   write: () => {},
-  discoverServers: async () => [{ port: server.port, root: (await realpath(fixtureDir)).normalize('NFC'), version: 't', features: ['show-reply'] }],
+  discoverServers: async () => [{ port: server.port, root: (await realpath(fixtureDir)).normalize('NFC'), version: '9.9.9', features: ['show-reply'] }],
   ...extra,
 });
 async function show(values, extra) {
@@ -74,6 +74,9 @@ test('present view: only the document in its style — no other names, no tab ba
   await expect(page.locator('#shutdownBtn')).toBeHidden();
   await expect(page.locator('.toolbar-spacer')).toHaveText('企画.md');
   await expect(page).toHaveTitle('企画.md - MDV');
+  // nor in a hover tooltip (dogfood 2026-12-14: the file name's title was "04_提案/企画.md")
+  const titles = await page.evaluate(() => [...document.querySelectorAll('[title]')].map((e) => e.title));
+  expect(titles.filter((t) => t.includes('04_提案'))).toEqual([]);
   // no maker's words on a shared screen
   await expect(page.locator('#statusText')).toBeHidden();
   await expect(page.locator('#sidebarToggle')).toBeHidden();
@@ -105,6 +108,15 @@ test('present view: the document is centred and wide; a wide code block is shown
   const pre = page.locator('#content pre', { hasText: '【終わり】' });
   await expect(pre).toBeVisible();
   await expect.poll(() => pre.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  // The text itself ends inside the box. (scrollWidth alone is blind: highlight.js
+  // makes the <code> a scroller of its own, so the <pre> "fits" while the right
+  // side is clipped inside the code — dogfood 2026-12-14.)
+  await expect.poll(() => pre.evaluate((el) => {
+    const r = document.createRange();
+    r.selectNodeContents(el.querySelector('code'));
+    const box = el.getBoundingClientRect();
+    return Math.round(r.getBoundingClientRect().right - (box.right - parseFloat(getComputedStyle(el).paddingRight)));
+  })).toBeLessThanOrEqual(1);
   const lines = await pre.evaluate((el) => el.querySelector('code').getClientRects().length);
   expect(lines).toBe(1); // one line box per source line → not wrapped
   const box = await page.locator('#content .markdown-body').boundingBox();

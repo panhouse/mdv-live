@@ -60,6 +60,21 @@ export const SHOW_OPTIONS = {
 
 /** Ports probed for running servers (same span findAvailablePort walks). */
 export const SHOW_PORT_SPAN = 100;
+/**
+ * 0.6.20: and be at least this version — an 0.6.18 server also says
+ * show-reply but has no present window (it would reuse an ordinary window
+ * with the file list and other tabs). An older one is left running; a new
+ * one is started next to it.
+ */
+export const MIN_SERVER_VERSION = '0.6.19';
+function atLeast(version, min) {
+  const a = String(version || '').split('.').map((n) => parseInt(n, 10) || 0);
+  const b = min.split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i];
+  }
+  return true;
+}
 /** A server must announce this in /api/info `features` to be reused. */
 export const SHOW_FEATURE = 'show-reply';
 const PROBE_TIMEOUT_MS = 800;
@@ -157,7 +172,7 @@ export async function discoverServers({ startPort = DEFAULT_PORT, span = SHOW_PO
  */
 export function pickServer(servers, file) {
   return servers
-    .filter((s) => (s.features || []).includes(SHOW_FEATURE) && isInside(s.root, file))
+    .filter((s) => (s.features || []).includes(SHOW_FEATURE) && atLeast(s.version, MIN_SERVER_VERSION) && isInside(s.root, file))
     .sort((a, b) => b.root.length - a.root.length)[0] || null;
 }
 
@@ -203,10 +218,13 @@ export function buildUrl(port, relPath, heading) {
 /**
  * Open a URL without taking the owner's screen. $MDV_OPENER (a command;
  * the URL is its last argument) replaces the browser — for tests and for
- * other browsers. On macOS a pop-out opens as a Chrome app window
- * (`--app`: no tabs or address bar), falling back to the default browser.
+ * other browsers. On macOS both windows `mdv show` opens (the present
+ * window and a pop-out) are Chrome app windows (`--app`: no tabs, no
+ * address bar — the screen is shared with the other side, so neither the
+ * owner's other tabs nor the folder names in the URL may show), falling
+ * back to the default browser.
  */
-export async function openInBrowser(url, { popout = false } = {}) {
+export async function openInBrowser(url) {
   const run = (cmd, args) => new Promise((resolve) => {
     const child = spawn(cmd, args, { stdio: 'ignore' });
     child.on('error', () => resolve(false));
@@ -217,7 +235,7 @@ export async function openInBrowser(url, { popout = false } = {}) {
     throw new Error(`MDV_OPENER failed: ${process.env.MDV_OPENER}`);
   }
   if (process.platform === 'darwin') {
-    if (popout && await run('open', ['-g', '-na', 'Google Chrome', '--args', `--app=${url}`])) return;
+    if (await run('open', ['-g', '-na', 'Google Chrome', '--args', `--app=${url}`])) return;
     if (await run('open', ['-g', url])) return;
   }
   await open(url, { background: true });
@@ -279,7 +297,7 @@ async function showOnScreen(server, request, openUrl, deps) {
   let reply = await postShow(server.port, { ...request, waitMs: 0 }, deps);
   let opened = false;
   if (!reply.ok && reply.code === 'NO_WINDOW') {
-    await (deps.openUrl || openInBrowser)(openUrl, { popout: !!request.popout });
+    await (deps.openUrl || openInBrowser)(openUrl);
     opened = true;
     reply = await postShow(server.port, { ...request, waitMs: deps.openWaitMs ?? OPEN_WAIT_MS }, deps);
   }
@@ -379,7 +397,10 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
       Object.assign(result, { status: 'shown', shown: true, view: 'popout', url: popUrl, window: opened ? 'opened' : 'existing' });
       if (block) result.block = { index: block.index + 1, firstLine: block.firstLine };
     } else if (values.open) {
-      const request = heading ? { path: relPath, heading: heading.text } : { path: relPath };
+      // 0.6.20: the slide too — on a Marp deck the screen looks for the
+      // heading on that slide only (an HTML <h1> with the same text on
+      // another slide is not a markdown heading, the CLI never picked it).
+      const request = heading ? { path: relPath, heading: heading.text, slide: heading.slide } : { path: relPath };
       const { opened } = await showOnScreen(server, request, url, deps);
       Object.assign(result, { status: 'shown', shown: true, view: 'main', window: opened ? 'opened' : 'existing' });
     }
@@ -396,6 +417,6 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
       const extra = err.code === 'STYLE_NOT_FOUND' ? { ...err.extra, styles: (deps.styleChoices || styleChoices)() } : err.extra;
       return fail(err.code, err.message, extra);
     }
-    return fail('SHOW_FAILED', err.message);
+    return fail(err.code === 'STATE_INVALID' ? 'STATE_INVALID' : 'SHOW_FAILED', err.message);
   }
 }

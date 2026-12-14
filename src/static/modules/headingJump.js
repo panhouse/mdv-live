@@ -26,19 +26,22 @@ export function findHeading(root, text) {
  * (modules/tabs.js renderActive), which would otherwise undo this jump.
  * @returns {Promise<boolean>} whether the heading was found
  */
-export async function jumpToHeading(text) {
+export async function jumpToHeading(text, slideIndex) {
     // The file's own CSS arrives asynchronously and changes heading
     // positions — scroll only after it is applied (modules/pdfStyle.js).
     await state.docStyleReady.catch(() => {});
     return new Promise((resolve) => {
         setTimeout(() => {
-            const heading = findHeading(elements.content, text);
+            // 0.6.20: on a Marp deck with the slide the CLI found the
+            // markdown heading on, look on that slide only.
+            const slides = [...elements.content.querySelectorAll('.marpit > svg[data-marpit-svg]')];
+            const root = slides.length && Number.isInteger(slideIndex) ? slides[slideIndex] : elements.content;
+            const heading = root ? findHeading(root, text) : null;
             if (!heading) return resolve(false);
             // 0.6.19: a heading on a Marp slide other than the shown one is
             // hidden — turn to that slide (the deck has no scroll position).
             const slide = heading.closest('svg[data-marpit-svg]');
             if (slide) {
-                const slides = [...elements.content.querySelectorAll('.marpit > svg[data-marpit-svg]')];
                 const index = slides.indexOf(slide);
                 if (index < 0 || !goToSlide(index)) return resolve(false);
                 return resolve(true);

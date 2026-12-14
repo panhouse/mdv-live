@@ -17,6 +17,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { createRequire } from 'module';
 import { resolvePdfOptions } from '../styles/index.js';
+import { pdfSource } from '../rendering/frontMatter.js';
 
 const require = createRequire(import.meta.url);
 
@@ -153,7 +154,8 @@ export async function exportMarkdownPdf(inputPath, outputPath, options = {}) {
   const tempPdfPath = tempSourcePath.replace(/\.(md|markdown)$/i, '.pdf');
 
   try {
-    await fs.copyFile(inputPath, tempSourcePath);
+    // 0.6.20: the same front matter rule as the screen (rendering/frontMatter.js)
+    await fs.writeFile(tempSourcePath, pdfSource(await fs.readFile(inputPath, 'utf-8')));
 
     const args = [tempSourcePath, '--pdf-options', JSON.stringify(pdfOptions)];
 

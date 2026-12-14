@@ -125,11 +125,10 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
     return picked;
   };
 
-  // 1. what `mdv show/pdf --style` remembered (.mdv/state.json)
-  const remembered = readRememberedStyle(mdPath, { home });
-  if (remembered) return fromValue(remembered.value, remembered.root, 'remembered');
-
-  // 2. a `css:` a person wrote in the front matter (read, never written)
+  // 1. a `css:` written in the file's own front matter (read, never
+  // written). 0.6.20: before the remembered one — the memory is keyed by
+  // path, and a new document made at the same path (another customer's)
+  // must not wear the old one's style when it names its own.
   const fm = readFrontMatter(content);
   if (fm.css) {
     const picked = fromValue(fm.css, mdDir, 'front-matter');
@@ -138,7 +137,19 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
     return picked;
   }
 
-  const dirs = ancestors(mdDir, projectRoot(mdDir, { home, stopAt: opts.stopAt }));
+  // 2. what `mdv show/pdf --style` remembered (.mdv/state.json)
+  const remembered = readRememberedStyle(mdPath, { home });
+  if (remembered && remembered.error) return { css: null, pdfOptions: null, source: 'remembered', error: remembered.error };
+  if (remembered) return fromValue(remembered.value, remembered.root, 'remembered');
+
+  // 3. mdv.config.json, from the file's folder up to the project — or up to
+  // the viewer's root when that is higher (0.6.20: a plain folder, neither
+  // under ~/projects nor in git, served from its parent kept the parent's
+  // mdv.config.json as before 0.6.19).
+  const top = projectRoot(mdDir, { home, stopAt: opts.stopAt });
+  const server = opts.serverRoot ? path.resolve(opts.serverRoot) : null;
+  const serverAbove = server && server !== top && !path.relative(server, top).startsWith('..') && !path.isAbsolute(path.relative(server, top));
+  const dirs = ancestors(mdDir, serverAbove ? server : top);
 
   for (const dir of dirs) {
     const configPath = path.join(dir, 'mdv.config.json');

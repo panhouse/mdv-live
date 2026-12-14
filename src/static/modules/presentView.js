@@ -46,7 +46,7 @@ export const PresentView = {
      * too. Managers are passed in (setter-injection style) to avoid imports
      * that would make this module depend on the whole app.
      */
-    seal({ fileTree, search, unread, sidebar, review }) {
+    seal({ fileTree, search, unread, sidebar, review, editor }) {
         if (!this.on) return;
         for (const m of ['load', 'update', 'expandDirectory', 'loadMore', 'expandToPath']) {
             fileTree[m] = noopAsync;
@@ -60,6 +60,10 @@ export const PresentView = {
         // No review marks (a deleted line, a customer name in it, would come
         // back struck through) even if Review was left ON in this browser.
         review.isOn = () => false;
+        // 0.6.20: no ⌘E — the raw text (a Marp deck's speaker notes, the
+        // front matter) is not for the other side.
+        editor.toggle = noopAsync;
+        editor.show = noopAsync;
         this._watchCodeBlocks();
     },
 

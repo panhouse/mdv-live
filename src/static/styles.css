@@ -439,6 +439,11 @@ body.present-mode .markdown-body pre code {
     overflow-wrap: normal !important;
 }
 body.present-mode .markdown-body pre { overflow-x: auto !important; }
+/* highlight.js makes the <code> a block that scrolls by itself
+   (`pre code.hljs { display:block; overflow-x:auto }`): the overflow then
+   never reaches the <pre>, presentView measures "fits", and the right side
+   is clipped inside the code (dogfood 2026-12-14, the 271 tree at 900px). */
+body.present-mode .markdown-body pre code { overflow: visible !important; }
 body.present-mode .markdown-body pre.present-code-scroll::-webkit-scrollbar { height: 10px; }
 body.present-mode .markdown-body pre.present-code-scroll::-webkit-scrollbar-thumb {
     background: var(--scrollbar-hover);

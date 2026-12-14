@@ -89,6 +89,10 @@ async function refreshCurrentTab() {
     try {
         const response = await MDVApi.fetchFile(tab.path);
         const data = await response.json();
+        // 0.6.20: the answer may arrive after another file was shown in
+        // this window (a slow re-read of A landing on B's screen) — draw
+        // only if this tab is still the one on screen.
+        if (state.tabs[state.activeTabIndex] !== tab) return;
         // Compare by content hash, not rendered HTML: a source-only change
         // (equivalent markdown, whitespace) can render identically while
         // the raw text — and therefore the review baseline — moved
@@ -97,7 +101,8 @@ async function refreshCurrentTab() {
         // (and any future non-text type) carry no etag, and undefined !==
         // null would otherwise force a spurious re-render through the wrong
         // renderer on every focus (codex round-10).
-        const changed = data.content
+        // 0.6.20: '' is a real content (the file was emptied) — draw it.
+        const changed = typeof data.content === 'string'
             && ((data.etag && data.etag !== tab.etag) || data.content !== tab.content);
         if (changed) {
             // Full rendered-file contract via the SSOT helper — hand-copying
@@ -278,7 +283,8 @@ async function init() {
         search: SearchPalette,
         unread: UnreadBadgesManager,
         sidebar: SidebarManager,
-        review: ReviewModeManager
+        review: ReviewModeManager,
+        editor: EditorManager
     });
     PdfStyleManager.init();
     SidebarManager.init();

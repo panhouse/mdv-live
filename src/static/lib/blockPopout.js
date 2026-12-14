@@ -9,20 +9,19 @@
  *
  *   section anchor  { kind: 'section', h }      h = heading path, e.g.
  *                   [[1, '長い資料'], [2, '第3回（12/14）話の筋']]
- *   block anchor    { kind: 'block', h, b, f, n, x }
+ *   block anchor    { kind: 'block', h, b, f, n }
  *                   h = path of the section the code block sits in ([] =
  *                   before the first heading), b = its index among that
  *                   section's code blocks, f = its first line, n = how many
- *                   code blocks that section had, x = its text last shown.
+ *                   code blocks that section had. The text last shown is
+ *                   kept by the pop-out, not in the URL (pickBlock).
  *
  * resolveAnchor() finds the part again in fresh HTML:
  *   - the heading path must match exactly one heading (else missing /
  *     ambiguous — the pop-out then KEEPS its last view and says so);
- *   - a block (0.6.19): by CONTENT, not position — the section's block whose
- *     lines are closest to the text last shown (`x`), if it is clearly the
- *     closest (two blocks swapped → it follows its own text); a section
- *     that had and has exactly one block keeps it through any edit;
- *     otherwise missing. Never "some other block".
+ *   - a block: only a certain match (pickBlock) — its exact text, the one
+ *     block of a section that had one, or the same place with the same
+ *     first line; otherwise missing. Never "some other block".
  *
  * Mermaid blocks are not code blocks here (they render as diagrams).
  * The same functions run on the main window's DOM and on DOMParser output.
@@ -42,42 +41,48 @@ export function isMermaidPre(pre) {
 }
 
 function firstLine(pre) {
-    return (pre.textContent || '').split('\n').find((l) => l.trim() !== '') || '';
+    return firstLineOf(pre.textContent);
 }
-
-/** Share of non-empty lines two texts have in common (Dice, 0..1). Pure. */
-export function lineSimilarity(a, b) {
-    const lines = (t) => String(t || '').split('\n').map((l) => l.trim()).filter(Boolean);
-    const la = lines(a);
-    const lb = lines(b);
-    if (!la.length || !lb.length) return 0;
-    const pool = new Map();
-    lb.forEach((l) => pool.set(l, (pool.get(l) || 0) + 1));
-    let common = 0;
-    for (const l of la) {
-        const c = pool.get(l);
-        if (c) { common++; pool.set(l, c - 1); }
-    }
-    return (2 * common) / (la.length + lb.length);
-}
-
-/** Thresholds for following a block by its content. */
-export const BLOCK_MATCH_MIN = 0.5;
-export const BLOCK_MATCH_MARGIN = 0.2;
 
 /**
- * Pick the block in `candidates` ({text}) that is the anchor's block.
+ * The anchor rides in the pop-out URL, and the server refuses a request
+ * line over 16 KB (431 → a blank window; Japanese costs 9 bytes a
+ * character once percent-encoded). So the URL carries no block text — only
+ * the block's place and its first line, clipped to ANCHOR_LINE_MAX. The
+ * text last shown stays in the pop-out's memory (`lastText`).
+ */
+export const ANCHOR_LINE_MAX = 200;
+function clip(t, max) {
+    const s = String(t || '');
+    return s.length > max ? s.slice(0, max) : s;
+}
+
+/**
+ * Pick the block in `candidates` ({text}) that is the anchor's block — only
+ * when it is certain (0.6.20, review: "two blocks sharing half their lines
+ * is not the same block"):
+ *   1. exactly one block has the very text last shown (`lastText`) — it
+ *      follows its own text when blocks are reordered;
+ *   2. the section had one block and still has one — it follows any edit;
+ *   3. the section has as many blocks as before and the block at the same
+ *      place still starts with the same line — an edit inside it.
+ * Otherwise -1 (the pop-out keeps its last view and says so).
  * @returns {number} index into candidates, or -1 when not sure
  */
-export function pickBlock(candidates, anchor) {
-    const last = typeof anchor.x === 'string' ? anchor.x : (anchor.f || '');
-    const scored = candidates.map((c, i) => ({ i, s: lineSimilarity(last, c.text) })).sort((p, q) => q.s - p.s);
-    if (scored.length && scored[0].s >= BLOCK_MATCH_MIN
-        && (scored.length === 1 || scored[0].s - scored[1].s >= BLOCK_MATCH_MARGIN)) {
-        return scored[0].i;
+export function pickBlock(candidates, anchor, lastText = null) {
+    if (typeof lastText === 'string') {
+        const same = candidates.map((c, i) => (c.text === lastText ? i : -1)).filter((i) => i >= 0);
+        if (same.length === 1) return same[0];
+        if (same.length > 1) return same.includes(anchor.b) ? anchor.b : -1;
     }
-    if (candidates.length === 1 && anchor.n === 1) return 0;
+    if (anchor.n === 1 && candidates.length === 1) return 0;
+    const at = candidates[anchor.b];
+    if (at && candidates.length === anchor.n && clip(firstLineOf(at.text), ANCHOR_LINE_MAX) === anchor.f) return anchor.b;
     return -1;
+}
+
+function firstLineOf(text) {
+    return String(text || '').split('\n').find((l) => l.trim() !== '') || '';
 }
 
 function samePath(a, b) {
@@ -120,7 +125,7 @@ export function sectionAnchor(heading) {
     return { kind: 'section', h: heading.path };
 }
 export function blockAnchor(block) {
-    return { kind: 'block', h: block.path, b: block.index, f: block.firstLine, n: block.count, x: block.text };
+    return { kind: 'block', h: block.path, b: block.index, f: clip(block.firstLine, ANCHOR_LINE_MAX), n: block.count };
 }
 
 /** Nodes of the section that starts at `heading` (up to the next heading of the same or a higher level). */
@@ -139,7 +144,7 @@ export function sectionNodes(heading) {
  * Find an anchor's part again.
  * @returns {{status: 'ok', nodes: Element[], anchor: object} | {status: 'missing'|'ambiguous', reason: string}}
  */
-export function resolveAnchor(container, anchor) {
+export function resolveAnchor(container, anchor, lastText = null) {
     if (!anchor || !Array.isArray(anchor.h)) return { status: 'missing', reason: 'bad anchor' };
     const { headings, blocks } = outline(container);
     if (anchor.h.length) {
@@ -153,10 +158,10 @@ export function resolveAnchor(container, anchor) {
         return { status: 'missing', reason: 'bad anchor' };
     }
     const inSection = blocks.filter((b) => samePath(b.path, anchor.h));
-    const at = pickBlock(inSection, anchor);
+    const at = pickBlock(inSection, anchor, lastText);
     const pick = at >= 0 ? inSection[at] : null;
     if (!pick) return { status: 'missing', reason: 'このコードブロックを特定できません（中身が大きく変わったか、似たブロックが並んでいます）' };
-    return { status: 'ok', nodes: [pick.el], anchor: blockAnchor(pick) };
+    return { status: 'ok', nodes: [pick.el], anchor: blockAnchor(pick), text: pick.text };
 }
 
 /** Stable identity of a pop-out window (window.open name / server-side key). */
