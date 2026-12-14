@@ -2,9 +2,11 @@ import { test, expect } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { makeFixtureDir, seedFiles, startServer, removeFixtureDir } from './helpers.js';
+import { popoutUrl } from '../../src/static/lib/blockPopout.js';
 
 // 0.6.18: a code block, or a heading's section, can be popped out into its
-// own window that follows the file. Guards: (1) the window shows THAT part
+// own window that follows the file (`mdv show --popout`; 0.6.24: no buttons
+// in the page — the window is opened by its URL here). Guards: (1) the window shows THAT part
 // (numbering shared via lib/blockPopout.js — a mermaid block before it
 // still counts), (2) it follows a disk rewrite, (3) a mermaid block gets no
 // button, (4) a section stops at the next heading of the same level.
@@ -36,25 +38,15 @@ test.afterAll(async () => {
   await removeFixtureDir(fixtureDir);
 });
 
-async function openFile(page) {
-  await page.goto(server.baseURL + '/');
-  await page.locator(`.tree-item[data-path="${FILE}"] [data-action="open"]`).click();
-  await expect(page.locator('#content .mermaid svg')).toHaveCount(1, { timeout: 10_000 });
+const H = [[1, 'Tree'], [2, '話の筋']];
+async function openPopout(context, anchor) {
+  const p = await context.newPage();
+  await p.goto(server.baseURL + popoutUrl(FILE, anchor));
+  return p;
 }
 
-test('block popout: opens only that block in a new window and follows file changes', async ({ page, context }) => {
-  await openFile(page);
-
-  // mermaid block -> no button; the two code blocks -> one each.
-  const buttons = page.locator('#content .block-popout-btn');
-  await expect(buttons).toHaveCount(2);
-
-  const treeWrap = page.locator('#content .pre-popout-wrap', { hasText: '問い' });
-  await treeWrap.hover();
-  const [popout] = await Promise.all([
-    context.waitForEvent('page'),
-    treeWrap.locator('.block-popout-btn').click()
-  ]);
+test('block popout: opens only that block in a new window and follows file changes', async ({ context }) => {
+  const popout = await openPopout(context, { kind: 'block', h: H, b: 0, f: '問い', n: 1 });
   const pre = popout.locator('#popoutBody pre');
   await expect(pre).toContainText('理由1');
   await expect(popout.locator('#popoutBody pre')).toHaveCount(1);
@@ -80,15 +72,8 @@ test('block popout: opens only that block in a new window and follows file chang
   await writeFile(path.join(fixtureDir, FILE), body('├── 理由1'));
 });
 
-test('section popout: a heading opens its section (down to the next same-level heading) and follows changes', async ({ page, context }) => {
-  await openFile(page);
-
-  const heading = page.locator('#content h2', { hasText: '話の筋' });
-  await heading.hover();
-  const [popout] = await Promise.all([
-    context.waitForEvent('page'),
-    heading.locator('.section-popout-btn').click()
-  ]);
+test('section popout: a heading opens its section (down to the next same-level heading) and follows changes', async ({ context }) => {
+  const popout = await openPopout(context, { kind: 'section', h: H });
   const popBody = popout.locator('#popoutBody');
   await expect(popBody.locator('h2')).toHaveText('話の筋');
   await expect(popBody).toContainText('理由1');

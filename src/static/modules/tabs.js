@@ -273,17 +273,9 @@ export const TabManager = {
         // タブは切り替え先が無く、本文の上を圧迫するだけ・0.6.18 岡本）。
         // 2つ目を開いた瞬間に出る。1枚の時の閉じる操作は Cmd+W で残る。
         elements.tabBar.style.display = state.tabs.length <= 1 ? 'none' : 'flex';
-        // 0.6.18: without the tab bar the file name would be nowhere on
-        // screen — put it in the toolbar's empty middle (no extra height)
-        // and in the window title.
+        // 0.6.24: the file name is only in the window title (not in the
+        // toolbar — 岡本「ここに名前でるのはダサすぎる」).
         const active = state.tabs[state.activeTabIndex];
-        if (elements.toolbarSpacer) {
-            elements.toolbarSpacer.textContent = state.tabs.length === 1 && active ? active.name : '';
-            // The present window (`mdv show`) is shown to the other side: its
-            // hover tooltip must not carry the folder names (0.6.20 dogfood).
-            const presenting = document.body.classList.contains('present-mode');
-            elements.toolbarSpacer.title = state.tabs.length === 1 && active && !presenting ? active.path : '';
-        }
         document.title = active ? `${active.name} - MDV` : 'MDV - Markdown Viewer';
     },
 

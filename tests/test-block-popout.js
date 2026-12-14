@@ -9,7 +9,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 
-import { blockAnchor, matchHeading, parsePopoutQuery, popoutKey, popoutUrl, popoutWindowSize } from '../src/static/lib/blockPopout.js';
+import { blockAnchor, matchHeading, parsePopoutQuery, popoutKey, popoutUrl } from '../src/static/lib/blockPopout.js';
 
 const H = (path) => ({ text: path[path.length - 1][1], path });
 
@@ -44,11 +44,5 @@ describe('lib/blockPopout', () => {
     assert.strictEqual(amb.status, 'ambiguous');
     assert.deepStrictEqual(amb.candidates, ['第2回（12/7）話の筋', '第3回（12/14）話の筋']);
     assert.strictEqual(matchHeading(hs, '無い').status, 'not-found');
-  });
-
-  it('size fits the part but never exceeds the screen or falls below a usable minimum', () => {
-    assert.deepStrictEqual(popoutWindowSize(800, 300, 1440, 900), { width: 864, height: 420 });
-    assert.deepStrictEqual(popoutWindowSize(5000, 5000, 1440, 900), { width: 1368, height: 810 });
-    assert.deepStrictEqual(popoutWindowSize(10, 10, 1440, 900), { width: 360, height: 240 });
   });
 });

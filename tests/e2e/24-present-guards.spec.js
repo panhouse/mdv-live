@@ -3,6 +3,7 @@ import { realpath, rm, writeFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { makeFixtureDir, seedFiles, startServer, removeFixtureDir } from './helpers.js';
 import { runShow } from '../../src/cli/show.js';
+import { popoutUrl } from '../../src/static/lib/blockPopout.js';
 
 // 0.6.19 guards found by review (Astra / Carbon, 2026-12-14). Each test is
 // the reproduction it was reported with; each was red before the fix.
@@ -86,11 +87,8 @@ test('2: --open never reuses an ordinary window (file list, other tabs) — it o
 });
 
 test('3: two code blocks of a section swap places — the pop-out keeps showing its own block', async ({ page }) => {
-  await page.goto(`${server.baseURL}/?path=swap%2Fdoc.md`);
-  const [pop] = await Promise.all([
-    page.waitForEvent('popup'),
-    page.locator('.pre-popout-wrap').first().locator('.block-popout-btn').click(),
-  ]);
+  const pop = page;
+  await pop.goto(server.baseURL + popoutUrl('swap/doc.md', { kind: 'block', h: [[1, '節']], b: 0, f: 'A社のブロック', n: 2 }));
   await expect(pop.locator('#popoutScale pre')).toContainText('A社のブロック');
   const abs = path.join(dir, 'swap/doc.md');
   await writeFile(abs, '# 節\n\n```\nB社のブロック\nB社の2行目\n```\n\n```\nA社のブロック\nA社の2行目\n```\n');

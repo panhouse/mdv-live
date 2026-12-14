@@ -200,15 +200,3 @@ export function matchHeading(headings, query) {
     if (partial.length > 1) return { status: 'ambiguous', candidates: partial.map((h) => h.text) };
     return { status: 'not-found', candidates: headings.map((h) => h.text).slice(0, 50) };
 }
-
-/**
- * Window size that fits the part (content px + chrome), clamped to the
- * screen. Pure so it can be unit-tested.
- */
-export function popoutWindowSize(contentWidth, contentHeight, screenWidth, screenHeight) {
-    const CHROME_W = 64;   // body padding + scrollbar
-    const CHROME_H = 120;  // header + padding + browser title bar
-    const width = Math.max(360, Math.min(Math.ceil(contentWidth) + CHROME_W, Math.floor(screenWidth * 0.95)));
-    const height = Math.max(240, Math.min(Math.ceil(contentHeight) + CHROME_H, Math.floor(screenHeight * 0.9)));
-    return { width, height };
-}

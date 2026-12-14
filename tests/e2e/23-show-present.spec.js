@@ -192,3 +192,28 @@ test('--popout: one window that keeps the same section through edits above it, r
   expect(r2.out).toMatchObject({ status: 'shown', window: 'existing' });
   expect(opened).toHaveLength(1);
 });
+
+test('0.6.24: the ordinary window does not put the file name in the toolbar (the title has it)', async ({ page }) => {
+  await page.goto(`${server.baseURL}/?path=${encodeURIComponent(FILE)}`);
+  await expect(page.locator('#content h1')).toHaveText(/企画/);
+  await expect(page).toHaveTitle('企画.md - MDV');
+  expect(await page.locator('.toolbar').innerText()).not.toContain('企画.md');
+});
+
+test('0.6.24: the toolbar button opens this page in its own window — the present view (only the document), one window per file', async ({ page, context }) => {
+  await page.goto(`${server.baseURL}/?path=${encodeURIComponent(FILE)}`);
+  await expect(page.locator('#content h1')).toHaveText(/企画/);
+  // no per-block / per-section buttons any more
+  await expect(page.locator('.block-popout-btn, .section-popout-btn')).toHaveCount(0);
+  const [win] = await Promise.all([context.waitForEvent('page'), page.locator('#pageWindowBtn').click()]);
+  await expect(win.locator('#content h1')).toHaveText(/企画/);
+  expect(new URL(win.url()).searchParams.get('view')).toBe('present');
+  await expect(win.locator('.toolbar')).toBeHidden();
+  // pressing again for the same file reuses that window (no second one)
+  let extra = 0;
+  context.on('page', () => { extra++; });
+  await page.locator('#pageWindowBtn').click();
+  await page.waitForTimeout(500);
+  expect(extra).toBe(0);
+  await win.close();
+});
