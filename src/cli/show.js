@@ -1,20 +1,33 @@
 /**
- * `mdv show <file> [--heading <text>] [--json]` (0.6.18).
+ * `mdv show <file> [--heading <text>] [--style <name|css>] [--open] [--popout] [--json]` (0.6.18).
  *
- * One command for "put this file on the screen": an AI agent should not
- * have to start a server, guess its port or wonder which tab it landed in.
+ * One command for "put this file in front of the owner", built for an AI
+ * agent: it never has to start a server, guess a port, or guess whether
+ * the screen really changed.
  *
- *   1. find a running mdv server whose root contains the file (GET
- *      /api/info on the port range the CLI uses; the deepest root wins);
- *      none → start one in the background rooted at the file's folder
- *      (or --root), detached, so it outlives this command
- *   2. POST /api/show → every open main window of that server opens the
- *      file as a tab and scrolls to the heading
- *   3. no window received it (none open, or an old server without
- *      /api/show) → open the URL in the browser in the background
- *      (macOS `open -g`; never steals focus), unless --no-browser
- *   4. print one line `SHOWN <url> ...`, or with --json one JSON line
+ *   1. --heading is resolved from the file BEFORE any window is touched:
+ *      exact text → the one heading containing it → else HEADING_AMBIGUOUS
+ *      (+ candidates) / HEADING_NOT_FOUND, exit 1.
+ *   2. --style (preset name, its label such as 「提案書」, a CSS path, or
+ *      `default`) is remembered in the file's front matter (hidden on
+ *      screen), so the screen and the next `mdv pdf` use the same CSS.
+ *   3. the server: a running one (that speaks show-reply) whose root
+ *      contains the file, deepest root first; none → start one rooted at
+ *      the PROJECT folder (~/projects/<x>, else the git root, else the
+ *      file's folder — src/styles/autoStyle.js projectRoot), so files in
+ *      other folders of the same project share it.
+ *   4. without --open / --popout: nothing on screen changes; status
+ *      "ready" + the URL.
+ *      --open: the most recently active mdv window shows it (one window,
+ *      never all of them); none open → the URL is opened in the
+ *      background and the command waits for that window.
+ *      --popout: the heading's section in its own window; the same
+ *      section's window is reused if open (no new window).
+ *      status "shown" only after the window itself answered; otherwise
+ *      exit 1 with a code (NO_WINDOW / SHOW_TIMEOUT / PART_NOT_FOUND ...).
  *
+ * Windows opened here use the "present" view (?view=present): no file
+ * list, no tab bar, no edit buttons — only the document and its style.
  * Never kills or restarts a running server.
  */
 
@@ -26,47 +39,60 @@ import { fileURLToPath } from 'node:url';
 import open from 'open';
 
 import { DEFAULT_PORT } from '../config/constants.js';
-import { resolveAutoStyle } from '../styles/autoStyle.js';
+import { extractHeadings } from '../rendering/headings.js';
+import { matchHeading, popoutKey, popoutUrl, sectionAnchor } from '../static/lib/blockPopout.js';
+import { projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
+import { rememberStyle, resolveStyleOption } from '../styles/rememberStyle.js';
 import { UsageError } from './errors.js';
 
 export const SHOW_OPTIONS = {
   heading: { type: 'string' },
+  style: { type: 'string', short: 's' },
+  open: { type: 'boolean', default: false },
+  popout: { type: 'boolean', default: false },
   root: { type: 'string' },
   json: { type: 'boolean', default: false },
-  'no-browser': { type: 'boolean', default: false },
   help: { type: 'boolean', short: 'h', default: false },
 };
 
 /** Ports probed for running servers (same span findAvailablePort walks). */
 export const SHOW_PORT_SPAN = 100;
+/** A server must announce this in /api/info `features` to be reused. */
+export const SHOW_FEATURE = 'show-reply';
 const PROBE_TIMEOUT_MS = 800;
 const START_TIMEOUT_MS = 15000;
+const OPEN_WAIT_MS = 20000;
 const BIN_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'mdv.js');
 
 export function showShowHelp() {
   console.log(`
-MDV show - Put a file on screen in the mdv window you already have
+MDV show - Put a file in front of the owner, from a script / AI agent
 
-Usage: mdv show <file> [--heading <text>] [--json] [--root <dir>] [--no-browser]
+Usage: mdv show <file> [--heading <text>] [--style <name|file.css>] [--open | --popout] [--json]
 
-  Reuses the running mdv server whose folder contains <file> (starts one in
-  the background if none), opens <file> as a tab in the already-open
-  window and scrolls to --heading (exact text, else the first heading that
-  contains it). With no open window it opens the URL in the background.
+  --heading <text>  Heading to go to: exact text, else the one heading that
+                    contains it (several → HEADING_AMBIGUOUS + candidates)
+  --style <x>       Style for this file: a name from \`mdv styles\` (e.g. 提案書),
+                    a CSS path, or default. Remembered in the file's front
+                    matter (hidden on screen); \`mdv pdf\` uses it too.
+  --open            Show it in the most recently used mdv window (opens one
+                    in the background if none); waits until the window says
+                    it is shown
+  --popout          Show the --heading's section in its own window (reused
+                    if already open); waits until it is shown
+  --root <dir>      Folder to serve if a new server has to start
+                    (default: the project folder of the file)
+  --json            Exactly one JSON line on stdout, errors included:
+                    {ok,status,url,file,path,heading,view,style,styleReason,server}
+                    status = "ready" (URL only, screen untouched) | "shown"
+                    styleReason = option | remembered | mdv.config.json | default | undecided
+                    errors: {ok:false,code,error,candidates?}
 
-  --heading <text>  Heading to scroll to
-  --root <dir>      Folder to serve if a new server has to start (default: the file's folder)
-  --no-browser      Never open a browser window (just print the URL)
-  --json            One JSON line on stdout:
-                    {ok,url,file,path,server:{port,root,version,started,pid?},window,heading,style,styleSource}
-                    window = "existing" (an open window got it) | "opened" (browser opened) | "none"
-                    style/styleSource = the CSS \`mdv pdf\` would use for this file
-
-Output (without --json): SHOWN <url> window=<...> server=<port> (started|reused)
+Without --open / --popout nothing on screen changes (status "ready").
 
 Examples:
-  mdv show 02_議事録/2026-12-14.md --heading 話の筋
-  mdv show README.md --json
+  mdv show 02_議事録/2026-12-14.md --heading 話の筋 --popout --json
+  mdv show 04_提案/提案.md --style 提案書 --open --json
 `);
 }
 
@@ -98,14 +124,15 @@ async function fetchJson(url, init = {}, timeoutMs = PROBE_TIMEOUT_MS) {
   }
 }
 
-/** Running mdv servers on the probed span: [{port, root, version}]. */
+/** Running mdv servers on the probed span: [{port, root, version, features}]. */
 export async function discoverServers({ startPort = DEFAULT_PORT, span = SHOW_PORT_SPAN, fetcher = fetchJson } = {}) {
   const ports = Array.from({ length: span }, (_, i) => startPort + i);
   const found = await Promise.all(ports.map(async (port) => {
     try {
       const { status, body } = await fetcher(`http://127.0.0.1:${port}/api/info`);
       if (status === 200 && body && typeof body.rootPath === 'string' && typeof body.version === 'string') {
-        return { port, root: realpathOrResolve(body.rootPath), version: body.version };
+        const features = Array.isArray(body.features) ? body.features : [];
+        return { port, root: realpathOrResolve(body.rootPath), version: body.version, features };
       }
     } catch {
       // closed port / not mdv
@@ -115,21 +142,24 @@ export async function discoverServers({ startPort = DEFAULT_PORT, span = SHOW_PO
   return found.filter(Boolean);
 }
 
-/** The server whose root contains `file`, deepest root first. */
+/**
+ * The server whose root contains `file`, deepest root first. Servers that
+ * cannot answer show requests (older versions) are skipped — a new one is
+ * started instead of reporting "shown" for a window that never replied.
+ */
 export function pickServer(servers, file) {
   return servers
-    .filter((s) => isInside(s.root, file))
+    .filter((s) => (s.features || []).includes(SHOW_FEATURE) && isInside(s.root, file))
     .sort((a, b) => b.root.length - a.root.length)[0] || null;
 }
 
-function freePortFrom(servers, startPort) {
+async function freePortFrom(servers, startPort) {
+  const { isPortAvailable } = await import('./registry.js');
   const used = new Set(servers.map((s) => s.port));
-  return import('./registry.js').then(async ({ isPortAvailable }) => {
-    for (let port = startPort; port < startPort + SHOW_PORT_SPAN; port++) {
-      if (!used.has(port) && await isPortAvailable(port)) return port;
-    }
-    return null;
-  });
+  for (let port = startPort; port < startPort + SHOW_PORT_SPAN; port++) {
+    if (!used.has(port) && await isPortAvailable(port)) return port;
+  }
+  return null;
 }
 
 async function startServer(root, servers) {
@@ -155,10 +185,75 @@ async function startServer(root, servers) {
   throw new Error(`server did not come up on port ${port} within ${START_TIMEOUT_MS / 1000}s`);
 }
 
+/** Main-window URL in the present view. */
 export function buildUrl(port, relPath, heading) {
-  const params = new URLSearchParams({ path: relPath });
+  const params = new URLSearchParams({ path: relPath, view: 'present' });
   if (heading) params.set('heading', heading);
   return `http://localhost:${port}/?${params.toString()}`;
+}
+
+/**
+ * Open a URL without taking the owner's screen. $MDV_OPENER (a command;
+ * the URL is its last argument) replaces the browser — for tests and for
+ * other browsers. On macOS a pop-out opens as a Chrome app window
+ * (`--app`: no tabs or address bar), falling back to the default browser.
+ */
+export async function openInBrowser(url, { popout = false } = {}) {
+  const run = (cmd, args) => new Promise((resolve) => {
+    const child = spawn(cmd, args, { stdio: 'ignore' });
+    child.on('error', () => resolve(false));
+    child.on('exit', (code) => resolve(code === 0));
+  });
+  if (process.env.MDV_OPENER) {
+    if (await run(process.env.MDV_OPENER, [url])) return;
+    throw new Error(`MDV_OPENER failed: ${process.env.MDV_OPENER}`);
+  }
+  if (process.platform === 'darwin') {
+    if (popout && await run('open', ['-g', '-na', 'Google Chrome', '--args', `--app=${url}`])) return;
+    if (await run('open', ['-g', url])) return;
+  }
+  await open(url, { background: true });
+}
+
+class ShowError extends Error {
+  constructor(code, message, extra = {}) {
+    super(message);
+    this.code = code;
+    this.extra = extra;
+  }
+}
+
+/** Resolve --heading against the file. Pure apart from the inputs. */
+export function resolveHeading(content, query) {
+  const picked = matchHeading(extractHeadings(content), query);
+  if (picked.status === 'ok') return picked.heading;
+  if (picked.status === 'ambiguous') {
+    throw new ShowError('HEADING_AMBIGUOUS', `several headings match "${query}" — give the exact text`, { candidates: picked.candidates });
+  }
+  throw new ShowError('HEADING_NOT_FOUND', `no heading matches "${query}"`, { candidates: picked.candidates });
+}
+
+async function postShow(port, body, deps) {
+  const { status, body: res } = await (deps.fetchJson || fetchJson)(`http://127.0.0.1:${port}/api/show`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
+    body: JSON.stringify(body),
+  }, (body.waitMs || 0) + 10000);
+  if (status === 200 && res && res.ok) return res;
+  return { ok: false, code: (res && res.code) || 'SHOW_FAILED', error: (res && res.error) || `HTTP ${status}` };
+}
+
+/** Ask the window(s); if none is open, open one and wait for it. */
+async function showOnScreen(server, request, openUrl, deps) {
+  let reply = await postShow(server.port, { ...request, waitMs: 0 }, deps);
+  let opened = false;
+  if (!reply.ok && reply.code === 'NO_WINDOW') {
+    await (deps.openUrl || openInBrowser)(openUrl, { popout: !!request.popout });
+    opened = true;
+    reply = await postShow(server.port, { ...request, waitMs: deps.openWaitMs ?? OPEN_WAIT_MS }, deps);
+  }
+  if (!reply.ok) throw new ShowError(reply.code, reply.error);
+  return { opened };
 }
 
 /**
@@ -173,75 +268,83 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
   if (positionals.length !== 1) {
     throw new UsageError('Error: give exactly one file: mdv show <file> [--heading <text>]', { showHelp: showShowHelp });
   }
+  if (values.popout && !values.heading) {
+    throw new UsageError('Error: --popout needs --heading <text> (the section to show)', { showHelp: showShowHelp });
+  }
   const write = deps.write || ((line) => process.stdout.write(line));
-  const fail = (message) => {
-    if (values.json) write(JSON.stringify({ ok: false, error: message }) + '\n');
-    else console.error(`ERROR: ${message}`);
+  const fail = (code, message, extra = {}) => {
+    if (values.json) write(JSON.stringify({ ok: false, code, error: message, ...extra }) + '\n');
+    else {
+      console.error(`ERROR (${code}): ${message}`);
+      if (extra.candidates && extra.candidates.length) console.error(`  candidates: ${extra.candidates.join(' | ')}`);
+    }
     return 1;
   };
 
   const file = realpathOrResolve(positionals[0]);
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
-    return fail(`not a file: ${positionals[0]}`);
+    return fail('NOT_FOUND', `not a file: ${positionals[0]}`);
   }
 
-  const discover = deps.discoverServers || discoverServers;
-  const servers = await discover();
-  let server = pickServer(servers, file);
-  if (server) {
-    server = { ...server, started: false };
-  } else {
-    const root = realpathOrResolve(values.root || path.dirname(file));
-    if (!isInside(root, file)) return fail(`--root ${root} does not contain ${file}`);
-    try {
-      server = await (deps.startServer || startServer)(root, servers);
-    } catch (err) {
-      return fail(err.message);
-    }
-  }
-
-  const relPath = path.relative(server.root, file).split(path.sep).join('/');
-  const heading = typeof values.heading === 'string' && values.heading ? values.heading : null;
-  const url = buildUrl(server.port, relPath, heading);
-
-  let windowState = 'none';
   try {
-    const { status, body } = await (deps.fetchJson || fetchJson)(`http://127.0.0.1:${server.port}/api/show`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Sec-Fetch-Site': 'same-origin',
-      },
-      body: JSON.stringify(heading ? { path: relPath, heading } : { path: relPath }),
-    }, 3000);
-    if (status === 200 && body && body.ok && body.delivered > 0) windowState = 'existing';
-  } catch {
-    // older server (no /api/show) or a hiccup — fall through to opening the URL
-  }
-  if (windowState === 'none' && !values['no-browser']) {
-    await (deps.openUrl || ((u) => open(u, { background: true })))(url);
-    windowState = 'opened';
-  }
+    let content = fs.readFileSync(file, 'utf-8');
+    const heading = values.heading ? resolveHeading(content, values.heading) : null;
 
-  const content = fs.readFileSync(file, 'utf-8');
-  const style = resolveAutoStyle(file, content);
+    if (typeof values.style === 'string') {
+      const chosen = resolveStyleOption(file, values.style, deps.findPreset ? { find: deps.findPreset } : {});
+      if (!chosen.ok) throw new ShowError('STYLE_NOT_FOUND', chosen.error);
+      await rememberStyle(file, chosen.value);
+      content = fs.readFileSync(file, 'utf-8');
+    }
+    const style = resolveAutoStyle(file, content, deps.findPreset ? { findPreset: deps.findPreset } : {});
+    if (style.error) throw new ShowError('STYLE_NOT_FOUND', style.error);
 
-  const result = {
-    ok: true,
-    url,
-    file,
-    path: relPath,
-    server,
-    window: windowState,
-    heading,
-    style: style.css,
-    styleSource: style.source,
-  };
-  if (style.candidates) result.styleCandidates = style.candidates;
-  if (values.json) {
-    write(JSON.stringify(result) + '\n');
-  } else {
-    write(`SHOWN ${url} window=${windowState} server=${server.port} (${server.started ? 'started' : 'reused'})\n`);
+    const servers = await (deps.discoverServers || discoverServers)();
+    let server = pickServer(servers, file);
+    if (server) {
+      server = { port: server.port, root: server.root, version: server.version, started: false };
+    } else {
+      const root = realpathOrResolve(values.root || projectRoot(path.dirname(file), deps.home ? { home: deps.home } : {}));
+      if (!isInside(root, file)) throw new ShowError('BAD_ROOT', `--root ${root} does not contain ${file}`);
+      server = await (deps.startServer || startServer)(root, servers);
+    }
+
+    const relPath = path.relative(server.root, file).split(path.sep).join('/');
+    const url = buildUrl(server.port, relPath, heading && heading.text);
+    const result = {
+      ok: true,
+      status: 'ready',
+      url,
+      file,
+      path: relPath,
+      heading: heading ? heading.text : null,
+      view: null,
+      style: style.name || (style.css ? path.basename(style.css, '.css') : 'default'),
+      styleReason: typeof values.style === 'string' ? 'option' : style.source,
+      server,
+    };
+    if (style.css) result.css = style.css;
+    if (style.candidates) result.styleCandidates = style.candidates;
+
+    if (values.popout) {
+      const anchor = sectionAnchor(heading);
+      const popUrl = `http://localhost:${server.port}${popoutUrl(relPath, anchor)}`;
+      const { opened } = await showOnScreen(server, { path: relPath, popout: { key: popoutKey(relPath, anchor) } }, popUrl, deps);
+      Object.assign(result, { status: 'shown', view: 'popout', url: popUrl, window: opened ? 'opened' : 'existing' });
+    } else if (values.open) {
+      const request = heading ? { path: relPath, heading: heading.text } : { path: relPath };
+      const { opened } = await showOnScreen(server, request, url, deps);
+      Object.assign(result, { status: 'shown', view: 'main', window: opened ? 'opened' : 'existing' });
+    }
+
+    if (values.json) {
+      write(JSON.stringify(result) + '\n');
+    } else {
+      write(`${result.status.toUpperCase()} ${result.url} style=${result.style}(${result.styleReason}) server=${server.port} (${server.started ? 'started' : 'reused'})\n`);
+    }
+    return 0;
+  } catch (err) {
+    if (err instanceof ShowError) return fail(err.code, err.message, err.extra);
+    return fail('SHOW_FAILED', err.message);
   }
-  return 0;
 }

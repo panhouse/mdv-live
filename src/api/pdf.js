@@ -6,6 +6,7 @@ import { mkError, sendError } from '../utils/errors.js';
 import { makeOriginGuard } from './middleware/originGuard.js';
 import { validatePathReal } from '../utils/path.js';
 import { exportMarpPdf, exportMarkdownPdf } from '../services/pdf.js';
+import { resolveAutoStyle } from '../styles/autoStyle.js';
 
 /**
  * Resolve an optional user-selected file path under the server root.
@@ -46,7 +47,7 @@ export function setupPdfRoutes(app) {
   // attacker-chosen file — same Origin/Host guard as the mutation routes
   // (allow-list read per request from app.locals; see src/server.js).
   app.post('/api/pdf/export', makeOriginGuard(), async (req, res) => {
-    const { filePath, stylePath, pdfOptionsPath } = req.body;
+    const { filePath, stylePath, pdfOptionsPath, auto } = req.body;
 
     if (!filePath) {
       return sendError(res, mkError('PATH_REQUIRED', 'filePath is required'));
@@ -83,6 +84,19 @@ export function setupPdfRoutes(app) {
       const content = await fs.readFile(fullPath, 'utf-8');
       if (isMarp(content)) {
         await exportMarpPdf(fullPath, outputPath);
+      } else if (auto === true) {
+        // 0.6.18: the screen's print button with no Style-panel override —
+        // the CSS the file asks for, same rule as `mdv pdf` and the screen
+        // (src/styles/autoStyle.js, GET /api/doc-style).
+        const picked = resolveAutoStyle(fullPath, content);
+        if (picked.error) return sendError(res, mkError('STYLE_NOT_FOUND', picked.error));
+        if (picked.source === 'undecided') {
+          return sendError(res, mkError('STYLE_UNDECIDED', 'no style is chosen for this file', { candidates: picked.candidates }));
+        }
+        await exportMarkdownPdf(fullPath, outputPath, {
+          stylesheetPath: picked.css || undefined,
+          pdfOptionsPath: picked.pdfOptions || undefined,
+        });
       } else {
         const [stylesheetPath, resolvedPdfOptionsPath] = await Promise.all([
           resolveOptionalUserFile(stylePath, rootDir),

@@ -15,6 +15,7 @@ import { makeOriginGuard, buildAllowedHosts } from './api/middleware/originGuard
 import { setupPdfRoutes } from './api/pdf.js';
 import { setupSearchRoutes } from './api/search.js';
 import { setupShowRoutes } from './api/show.js';
+import { setupDocStyleRoutes } from './api/docStyle.js';
 import { setupTreeRoutes } from './api/tree.js';
 import { setupUploadRoutes } from './api/upload.js';
 import { BIND_HOST, DEFAULT_PORT, DEFAULT_DEPTH, JSON_BODY_LIMIT } from './config/constants.js';
@@ -41,12 +42,16 @@ function setupApiRoutes(app, options) {
   setupSearchRoutes(app);
   setupDiffRoutes(app);
   setupShowRoutes(app);
+  setupDocStyleRoutes(app);
   setupMarpNoteRoutes(app, { port: options.port });
 
   app.get('/api/info', (req, res) => {
     res.json({
       rootPath: app.locals.rootDir,
       version: VERSION,
+      // 0.6.18: what this server can do — `mdv show` only reuses a server
+      // that answers show requests window-by-window ('show-reply').
+      features: ['show-reply', 'doc-style'],
       // mdv.config.json 由来の PDF スタイル初期値（rootDir 相対）。
       // フロントはユーザー未設定（localStorage 空）のときだけ採用する。
       pdfStyleDefaults: app.locals.pdfStyleDefaults || {}

@@ -24,7 +24,7 @@ import { DEFAULT_DEPTH, DEFAULT_PORT } from '../config/constants.js';
 import { getVersion } from '../utils/version.js';
 import { existsSync } from 'node:fs';
 
-import { CONVERT_OPTIONS, runConvert, runPdf, showConvertHelp, showPdfHelp } from './convert.js';
+import { CONVERT_OPTIONS, runConvert, runListStyles, runPdf, showConvertHelp, showPdfHelp } from './convert.js';
 import { SHOW_OPTIONS, runShow, showShowHelp } from './show.js';
 import { loadConfig } from './config.js';
 import { UsageError } from './errors.js';
@@ -56,8 +56,10 @@ Usage: mdv [options] [path]
        mdv convert --list-styles [--json]   List CSS presets (name, css, paired pdf-options)
 
 For scripts / AI agents (one line out, --json for a JSON line):
-       mdv show <file> [--heading <text>] [--json]   Show the file in the window you already have
-       mdv pdf <file> [-o out.pdf] [--json]          PDF with the CSS the file asks for (see mdv pdf -h)
+       mdv show <file> [--heading <text>] [--style <name>] [--open|--popout] [--json]
+                                                     Show the file (see mdv show -h)
+       mdv pdf <file> [--style <name>] [-o out.pdf] [--json]   PDF with the file's style
+       mdv styles [--json]                           The styles --style accepts
 
 Arguments:
   path                Directory or file path to view (default: current directory)
@@ -210,6 +212,21 @@ async function runViewer({ values, positionals }) {
   return undefined;
 }
 
+const STYLES_OPTIONS = {
+  json: { type: 'boolean', default: false },
+  help: { type: 'boolean', short: 'h', default: false },
+};
+
+function showStylesHelp() {
+  console.log(`
+MDV styles - The styles \`mdv show/pdf --style\` accept
+
+Usage: mdv styles [--json]
+  --json  {ok,dirs,styles:[{name,label,aliases,for,css,pdfOptions}]}
+  --style takes the name or the label (e.g. 提案書).
+`);
+}
+
 /** Subcommand table. Adding a subcommand = adding an entry here. */
 export const commands = {
   convert: {
@@ -229,6 +246,14 @@ export const commands = {
     shadowable: true,
     help: showShowHelp,
     run: runShow,
+  },
+  styles: {
+    options: STYLES_OPTIONS,
+    allowPositionals: false,
+    strict: true,
+    // not shadowable: projects often have a styles/ folder; view it with `mdv ./styles`
+    help: showStylesHelp,
+    run: ({ values }) => (values.help ? (showStylesHelp(), 0) : runListStyles(values.json)),
   },
   pdf: {
     options: CONVERT_OPTIONS,
@@ -271,7 +296,7 @@ export function parseCommandArgs(command, argv) {
 
 /**
  * Resolve argv[0] to a command + the remaining argv for that command.
- * `convert`, `show` and `pdf` are the recognized subcommand names; anything
+ * `convert`, `show`, `styles` and `pdf` are the recognized subcommand names; anything
  * else (flags, a bare path) falls through to the default viewer command
  * with the full argv. A directory named "convert" is still taken as the
  * subcommand (pre-existing behavior); `show`/`pdf` are `shadowable` — with

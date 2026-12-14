@@ -1,0 +1,55 @@
+/**
+ * GET /api/doc-style?path=<rootDir-relative .md> (0.6.18).
+ *
+ * The CSS the file asks for, by the same rule `mdv pdf` uses
+ * (src/styles/autoStyle.js: the file's remembered `css:` → mdv.config.json
+ * → built-in). The screen applies it to the preview so what is on screen
+ * is what the PDF gets; the screen's print button sends {auto:true} to
+ * /api/pdf/export for the same reason.
+ *
+ *   200 { ok: true, source, name, cssText }   cssText = null for built-in
+ *   STYLE_NOT_FOUND / STYLE_UNDECIDED (+ candidates)
+ *
+ * Read-only (no Origin guard, like /api/diff and /api/search). Only files
+ * ending in .css are ever read, so a front matter cannot name another file.
+ */
+
+import fs from 'node:fs/promises';
+
+import { mkError, sendError } from '../utils/errors.js';
+import { resolveWithinRoot } from '../utils/path.js';
+import { resolveAutoStyle } from '../styles/autoStyle.js';
+
+export function setupDocStyleRoutes(app) {
+  app.get('/api/doc-style', async (req, res) => {
+    const relativePath = req.query.path;
+    if (typeof relativePath !== 'string' || !relativePath) {
+      return sendError(res, mkError('PATH_REQUIRED', 'path is required'));
+    }
+    const { valid, fullPath } = await resolveWithinRoot(relativePath, app.locals.rootDir);
+    if (!valid) return sendError(res, mkError('ACCESS_DENIED', 'Access denied'));
+    let content;
+    try {
+      content = await fs.readFile(fullPath, 'utf-8');
+    } catch {
+      return sendError(res, mkError('NOT_FOUND', 'File not found'));
+    }
+    const picked = resolveAutoStyle(fullPath, content);
+    if (picked.error) return sendError(res, mkError('STYLE_NOT_FOUND', picked.error));
+    if (picked.source === 'undecided') {
+      return sendError(res, mkError('STYLE_UNDECIDED', 'no style is chosen for this file', { candidates: picked.candidates }));
+    }
+    let cssText = null;
+    if (picked.css) {
+      if (!picked.css.toLowerCase().endsWith('.css')) return sendError(res, mkError('STYLE_NOT_FOUND', 'not a .css file'));
+      try {
+        cssText = await fs.readFile(picked.css, 'utf-8');
+      } catch {
+        return sendError(res, mkError('STYLE_NOT_FOUND', `css file not found: ${picked.css}`));
+      }
+    }
+    res.json({ ok: true, source: picked.source, name: picked.name || (picked.css ? null : 'default'), cssText });
+  });
+}
+
+export default setupDocStyleRoutes;

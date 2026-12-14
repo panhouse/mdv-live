@@ -8,6 +8,7 @@ import './lib/saveQueue.js';
 import './lib/tabRegistry.js';
 import { state } from './modules/state.js';
 import { jumpToHeading } from './modules/headingJump.js';
+import { PresentView } from './modules/presentView.js';
 import { elements } from './modules/dom.js';
 import {
     saveScrollPosition,
@@ -164,7 +165,12 @@ async function init() {
     // 0.6.4 (diff review): re-run the active tab's baseline-diff check
     // after a live file_update actually repaints the content pane — see
     // modules/websocket.js's docstring.
-    WebSocketManager.setOnFileRendered(() => DiffReviewManager.refresh());
+    WebSocketManager.setOnFileRendered((tab) => {
+        DiffReviewManager.refresh();
+        // 0.6.18: `mdv show/pdf --style` rewrites the file's remembered
+        // style — follow it on screen (modules/pdfStyle.js syncDocStyle).
+        PdfStyleManager.syncDocStyle(tab);
+    });
     DiffReviewManager.setRequestTabRefresh(() => refreshCurrentTab());
     // 0.6.5 (unread tree badges): dispatch files_changed straight to
     // modules/unreadBadges.js — see modules/websocket.js's docstring.
@@ -186,6 +192,9 @@ async function init() {
     TabManager.renderActive = function () {
         originalRenderActive();
         DiffReviewManager.refresh();
+        // 0.6.18: the screen uses the CSS the file asks for (same rule as
+        // `mdv pdf`) unless the Style panel overrides it.
+        PdfStyleManager.syncDocStyle(state.tabs[state.activeTabIndex]);
     };
     // Closing the LAST tab takes ContentRenderer.showWelcome() without
     // ever calling renderActive(), which would leave a stale diff bar
@@ -253,6 +262,7 @@ async function init() {
 
     // Initialize all managers
     ThemeManager.init();
+    PresentView.init();
     PdfStyleManager.init();
     SidebarManager.init();
     ResizeHandler.init();
@@ -302,7 +312,10 @@ async function init() {
     WebSocketManager.connect();
 
     // Refresh content when window regains focus
-    const handleFocusChange = () => refreshCurrentTab();
+    const handleFocusChange = () => {
+        WebSocketManager.markActive();
+        refreshCurrentTab();
+    };
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') handleFocusChange();
     });

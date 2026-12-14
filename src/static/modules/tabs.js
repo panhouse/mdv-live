@@ -256,6 +256,15 @@ export const TabManager = {
         // タブは切り替え先が無く、本文の上を圧迫するだけ・0.6.18 岡本）。
         // 2つ目を開いた瞬間に出る。1枚の時の閉じる操作は Cmd+W で残る。
         elements.tabBar.style.display = state.tabs.length <= 1 ? 'none' : 'flex';
+        // 0.6.18: without the tab bar the file name would be nowhere on
+        // screen — put it in the toolbar's empty middle (no extra height)
+        // and in the window title.
+        const active = state.tabs[state.activeTabIndex];
+        if (elements.toolbarSpacer) {
+            elements.toolbarSpacer.textContent = state.tabs.length === 1 && active ? active.name : '';
+            elements.toolbarSpacer.title = state.tabs.length === 1 && active ? active.path : '';
+        }
+        document.title = active ? `${active.name} - MDV` : 'MDV - Markdown Viewer';
     },
 
     renderActive() {

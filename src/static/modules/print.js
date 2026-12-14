@@ -37,6 +37,11 @@ export const PrintManager = {
             await this.exportPdf(tab.path);
         } else if (this.isHtmlPreview()) {
             this.printHtmlPreview(tab.name);
+        } else if (tab.fileType === 'markdown' && PdfStyleManager.shouldUseDocStylePdf()) {
+            // 0.6.18: the file has a chosen style (`mdv show/pdf --style`,
+            // or mdv.config.json) — the server makes the same PDF `mdv pdf`
+            // would (POST /api/pdf/export {auto:true}).
+            await this.exportPdf(tab.path, { auto: true });
         } else if (tab.fileType === 'markdown' && PdfStyleManager.shouldUseServerPdf()) {
             // PDF options JSON が指定されている時のみサーバー md-to-pdf。
             // CSS だけ / 何もなしの場合は printDialog で OS にページ制御
@@ -63,13 +68,13 @@ export const PrintManager = {
         }
     },
 
-    async exportPdf(filePath) {
+    async exportPdf(filePath, { auto = false } = {}) {
         const statusText = elements.statusText;
         const originalStatus = statusText.textContent;
 
         try {
             statusText.textContent = 'Generating PDF...';
-            const exportOptions = PdfStyleManager.getExportOptions();
+            const exportOptions = auto ? { auto: true } : PdfStyleManager.getExportOptions();
 
             const response = await MDVApi.exportPdf({ filePath, ...exportOptions });
 

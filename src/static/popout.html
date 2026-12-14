@@ -134,6 +134,10 @@
         window.addEventListener('resize', applyFit);
 
         // ---- render ---------------------------------------------------------
+        // Whether the part is on screen right now (sent with hello and as
+        // the answer to popout_focus — `mdv show --popout` reports "shown"
+        // only when this says ok).
+        let partStatus = { status: 'missing', reason: 'not loaded yet' };
         let renderSeq = 0;
         let shownOnce = false;
         async function show(html) {
@@ -145,6 +149,7 @@
             }
             const doc = parser.parseFromString(`<div>${html}</div>`, 'text/html');
             const found = resolveAnchor(doc.body.firstElementChild, anchor);
+            partStatus = found.status === 'ok' ? { status: 'ok', reason: null } : { status: 'missing', reason: found.reason };
             if (found.status !== 'ok') {
                 // Keep the last view; never swap in another part.
                 warning.textContent = `${found.reason}。最後に表示した内容のままです（${new Date().toLocaleTimeString('ja-JP')}）。`;
@@ -189,6 +194,7 @@
             if (!res.ok || typeof data.content !== 'string') {
                 warning.textContent = data.error || '読み込めませんでした';
                 warning.classList.add('on');
+                partStatus = { status: 'missing', reason: data.error || 'could not read the file' };
                 return;
             }
             await show(data.content);
@@ -202,9 +208,11 @@
                 retry = 0;
                 dot.classList.add('live');
                 ws.send(JSON.stringify({ type: 'watch', path }));
-                ws.send(JSON.stringify({ type: 'hello', role: 'popout', key }));
-                // Anything written while we were disconnected.
-                load();
+                // Anything written while we were disconnected; announce
+                // after the first render so the server knows what is shown.
+                load().finally(() => {
+                    ws.send(JSON.stringify({ type: 'hello', role: 'popout', key, ...partStatus }));
+                });
             };
             ws.onmessage = (event) => {
                 let data;
@@ -213,7 +221,11 @@
                     show(data.content);
                 } else if (data.type === 'popout_focus') {
                     window.focus();
-                    ws.send(JSON.stringify({ type: 'show_result', requestId: data.requestId, ok: true, view: 'popout' }));
+                    const ok = partStatus.status === 'ok';
+                    ws.send(JSON.stringify({
+                        type: 'show_result', requestId: data.requestId, ok,
+                        ...(ok ? {} : { code: 'PART_NOT_FOUND', error: partStatus.reason })
+                    }));
                 }
             };
             ws.onclose = () => {

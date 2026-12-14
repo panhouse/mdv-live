@@ -14,6 +14,7 @@ export const elements = {
     hljsTheme: document.getElementById('hljs-theme'),
     fileTree: document.getElementById('fileTree'),
     tabBar: document.getElementById('tabBar'),
+    toolbarSpacer: document.querySelector('.toolbar-spacer'),
     content: document.getElementById('content'),
     statusDot: document.getElementById('statusDot'),
     statusText: document.getElementById('statusText'),

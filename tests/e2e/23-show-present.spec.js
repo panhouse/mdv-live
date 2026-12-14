@@ -1,0 +1,131 @@
+import { test, expect } from '@playwright/test';
+import { readFile, realpath, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { makeFixtureDir, seedFiles, startServer, removeFixtureDir } from './helpers.js';
+import { runShow } from '../../src/cli/show.js';
+
+// 0.6.18 `mdv show` in a real browser. Guards:
+// (1) the present view (the window `mdv show` opens) shows no other file or
+//     folder name — safe to share the screen — and no edit buttons; the
+//     sidebar toggle still unfolds the list; an ordinary window is unchanged;
+// (2) the screen uses the style remembered for the file (same as mdv pdf),
+//     and the front matter that remembers it is not shown;
+// (3) `--open` reaches ONE window (the most recently active) and is "shown"
+//     only on that window's answer;
+// (4) `--popout` opens the section once, keeps showing THAT section while
+//     a paragraph + front matter are added above it, and is reused.
+
+test.describe.configure({ mode: 'serial' });
+
+let fixtureDir;
+let server;
+const DOC = [
+  '# 企画', '',
+  '## 第2回（12/7）話の筋', '', '前回の話。', '',
+  '## 第3回（12/14）話の筋', '',
+  '```', '問い', '├── 答え', '└── やり方', '```', '',
+  '## 次の節', '', '後ろの段落。', ''
+].join('\n');
+
+test.beforeAll(async () => {
+  fixtureDir = await makeFixtureDir('mdv-e2e-show-');
+  await seedFiles(fixtureDir, {
+    '04_提案/企画.md': '---\ncss: ../look.css\n---\n' + DOC,
+    'look.css': 'h1 { color: rgb(1, 2, 3); }',
+    '顧客A社/秘密の議事録.md': '# A\n',
+    '顧客B社/別件.md': '# B\n',
+  });
+  server = await startServer(fixtureDir);
+});
+
+test.afterAll(async () => {
+  await server.stop();
+  await removeFixtureDir(fixtureDir);
+});
+
+const FILE = '04_提案/企画.md';
+const showDeps = (extra = {}) => ({
+  write: () => {},
+  discoverServers: async () => [{ port: server.port, root: (await realpath(fixtureDir)).normalize('NFC'), version: 't', features: ['show-reply'] }],
+  ...extra,
+});
+async function show(values, extra) {
+  const lines = [];
+  const code = await runShow({ values: { json: true, ...values }, positionals: [path.join(fixtureDir, FILE)] },
+    showDeps({ write: (l) => lines.push(l), ...extra }));
+  return { code, out: JSON.parse(lines[0]) };
+}
+
+test('present view: only the document in its style — no other names, no tab bar, no edit buttons', async ({ page }) => {
+  await page.goto(`${server.baseURL}/?path=${encodeURIComponent(FILE)}&view=present`);
+  await expect(page.locator('#content h1')).toHaveText(/企画/);
+  await expect(page.locator('#content h1')).toHaveCSS('color', 'rgb(1, 2, 3)');
+
+  const visible = await page.evaluate(() => document.body.innerText);
+  for (const name of ['顧客A社', '秘密の議事録', '顧客B社', '別件', 'look.css', 'css:']) {
+    expect(visible).not.toContain(name);
+  }
+  await expect(page.locator('#tabBar')).toBeHidden();
+  await expect(page.locator('#editToggle')).toBeHidden();
+  await expect(page.locator('#shutdownBtn')).toBeHidden();
+  await expect(page.locator('.toolbar-spacer')).toHaveText('企画.md');
+  await expect(page).toHaveTitle('企画.md - MDV');
+
+  // one button still unfolds the list on purpose
+  await page.locator('#sidebarToggle').click();
+  await expect(page.locator('#fileTree')).toContainText('顧客A社');
+});
+
+test('an ordinary window is unchanged (file list shown)', async ({ page }) => {
+  await page.goto(server.baseURL + '/');
+  await expect(page.locator('#fileTree')).toContainText('顧客A社');
+  await expect(page.locator('#editToggle')).toBeVisible();
+});
+
+test('--open goes to the most recently active window only, and is "shown" on its answer', async ({ context }) => {
+  const first = await context.newPage();
+  await first.goto(`${server.baseURL}/?view=present`);
+  const second = await context.newPage();
+  await second.goto(`${server.baseURL}/?view=present`);
+  await expect(second.locator('#statusText')).toHaveText('Connected');
+  await expect(first.locator('#statusText')).toHaveText('Connected');
+  await first.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await first.waitForTimeout(100);
+
+  const r = await show({ open: true, heading: '第3回' });
+  expect(r.code).toBe(0);
+  expect(r.out).toMatchObject({ status: 'shown', view: 'main', window: 'existing', heading: '第3回（12/14）話の筋', styleReason: 'remembered' });
+  await expect(first.locator('#content h2').nth(1)).toHaveText(/第3回/);
+  await expect(second.locator('#content h1')).toHaveCount(0);
+  await first.close();
+  await second.close();
+});
+
+test('--popout: one window that keeps the same section through edits above it, reused on the next call', async ({ context }) => {
+  const opened = [];
+  const openUrl = async (u) => { const p = await context.newPage(); opened.push(p); await p.goto(u); };
+
+  const r1 = await show({ popout: true, heading: '第3回' }, { openUrl, openWaitMs: 10_000 });
+  expect(r1.code).toBe(0);
+  expect(r1.out).toMatchObject({ status: 'shown', view: 'popout', window: 'opened' });
+  expect(opened).toHaveLength(1);
+  const pop = opened[0];
+  await expect(pop.locator('#popoutScale h2')).toHaveText(/第3回/);
+  await expect(pop.locator('#popoutScale pre')).toContainText('├── 答え');
+
+  // AI edits: an overview paragraph + another front matter key at the top, then the tree
+  const abs = path.join(fixtureDir, FILE);
+  let text = await readFile(abs, 'utf-8');
+  text = text.replace('---\ncss: ../look.css\n---\n', '---\ntitle: 企画\ncss: ../look.css\n---\n\n概要の段落。\n\n```\n別のブロック\n```\n\n');
+  await writeFile(abs, text);
+  await expect(pop.locator('#popoutWarning')).toBeHidden();
+  text = text.replace('├── 答え', '├── 答え（直した）');
+  await writeFile(abs, text);
+  await expect(pop.locator('#popoutScale pre')).toContainText('答え（直した）');
+  await expect(pop.locator('#popoutScale h2')).toHaveText(/第3回/);
+  await expect(pop.locator('#popoutScale')).not.toContainText('別のブロック');
+
+  const r2 = await show({ popout: true, heading: '第3回（12/14）話の筋' }, { openUrl });
+  expect(r2.out).toMatchObject({ status: 'shown', window: 'existing' });
+  expect(opened).toHaveLength(1);
+});

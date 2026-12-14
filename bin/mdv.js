@@ -18,7 +18,16 @@ async function main() {
   try {
     exitCode = await dispatch(argv);
   } catch (err) {
-    if (err instanceof UsageError) {
+    if (argv.includes('--json')) {
+      // 0.6.18: with --json the caller parses stdout — exactly one JSON
+      // line, never help text, even for a usage error.
+      process.stdout.write(JSON.stringify({
+        ok: false,
+        code: err instanceof UsageError ? 'USAGE' : 'ERROR',
+        error: String(err.message || err).replace(/^Error(?: parsing arguments)?:\s*/, ''),
+      }) + '\n');
+      exitCode = err instanceof UsageError ? err.exitCode : 1;
+    } else if (err instanceof UsageError) {
       console.error(err.message);
       err.showHelp?.();
       exitCode = err.exitCode;

@@ -3,7 +3,9 @@
  */
 
 import { WebSocketServer, WebSocket } from 'ws';
-import { WS_MAX_PAYLOAD, MAX_RELATIVE_PATH_LENGTH } from './config/constants.js';
+import { randomUUID } from 'node:crypto';
+
+import { WS_MAX_PAYLOAD, MAX_RELATIVE_PATH_LENGTH, SHOW_REPLY_TIMEOUT_MS } from './config/constants.js';
 
 /**
  * Check if a WebSocket client is ready to receive messages
@@ -22,10 +24,23 @@ function isClientReady(client) {
 export function setupWebSocket(server) {
   const wss = new WebSocketServer({ server, maxPayload: WS_MAX_PAYLOAD });
   const clientWatches = new Map();
-  // Main viewer windows (they announce themselves with {type:'hello',
-  // role:'viewer'}). Pop-out windows also connect but never say hello, so
-  // a `show` request is never "delivered" to a window that can't open tabs.
-  const viewerClients = new Set();
+  // 0.6.18 (`mdv show`): main viewer windows announce themselves with
+  // {type:'hello', role:'viewer'} and say {type:'active'} when focused /
+  // made visible; a show request goes to the ONE most recently active
+  // viewer, never to all of them. Pop-out windows say
+  // {type:'hello', role:'popout', key, status, reason} after they have
+  // rendered (or failed to find) their part.
+  const viewers = new Map(); // ws -> lastActive (ms)
+  const popouts = new Map(); // ws -> {key, status, reason}
+  const pending = new Map(); // requestId -> resolve(reply)
+  const waiters = new Set(); // () => void, re-checked on every hello
+
+  const forget = (ws) => {
+    clientWatches.delete(ws);
+    viewers.delete(ws);
+    popouts.delete(ws);
+  };
+  const wake = () => waiters.forEach((w) => w());
 
   wss.on('connection', (ws) => {
     clientWatches.set(ws, new Set());
@@ -40,24 +55,99 @@ export function setupWebSocket(server) {
           watches.clear();
           watches.add(message.path);
         } else if (message.type === 'hello' && message.role === 'viewer') {
-          viewerClients.add(ws);
+          viewers.set(ws, Date.now());
+          wake();
+        } else if (message.type === 'active' && viewers.has(ws)) {
+          viewers.set(ws, Date.now());
+        } else if (message.type === 'hello' && message.role === 'popout' && typeof message.key === 'string') {
+          popouts.set(ws, {
+            key: message.key,
+            status: message.status === 'ok' ? 'ok' : 'missing',
+            reason: typeof message.reason === 'string' ? message.reason : null,
+          });
+          wake();
+        } else if (message.type === 'show_result' && typeof message.requestId === 'string') {
+          const resolve = pending.get(message.requestId);
+          if (resolve) resolve(message);
         }
       } catch (err) {
         console.error('WebSocket message error:', err);
       }
     });
 
-    ws.on('close', () => {
-      clientWatches.delete(ws);
-      viewerClients.delete(ws);
-    });
+    ws.on('close', () => forget(ws));
 
     ws.on('error', (err) => {
       console.error('WebSocket error:', err);
-      clientWatches.delete(ws);
-      viewerClients.delete(ws);
+      forget(ws);
     });
   });
+
+  /** Resolve with check()'s first truthy value, re-checking on each hello; null after waitMs. */
+  const waitFor = (check, waitMs) => new Promise((resolve) => {
+    const first = check();
+    if (first || waitMs <= 0) return resolve(first || null);
+    let timer;
+    const waiter = () => {
+      const hit = check();
+      if (!hit) return;
+      clearTimeout(timer);
+      waiters.delete(waiter);
+      resolve(hit);
+    };
+    timer = setTimeout(() => { waiters.delete(waiter); resolve(null); }, waitMs);
+    waiters.add(waiter);
+  });
+
+  /** Send `data` + a requestId to one client and wait for its show_result. */
+  const ask = (ws, data) => new Promise((resolve) => {
+    const requestId = randomUUID();
+    const timer = setTimeout(() => {
+      pending.delete(requestId);
+      resolve({ ok: false, code: 'SHOW_TIMEOUT', error: 'the window did not answer' });
+    }, SHOW_REPLY_TIMEOUT_MS);
+    pending.set(requestId, (reply) => {
+      clearTimeout(timer);
+      pending.delete(requestId);
+      resolve(reply);
+    });
+    ws.send(JSON.stringify({ ...data, requestId }));
+  });
+
+  const latestViewer = () => {
+    let best = null;
+    let bestAt = -1;
+    viewers.forEach((at, ws) => {
+      if (isClientReady(ws) && at > bestAt) { best = ws; bestAt = at; }
+    });
+    return best;
+  };
+
+  /**
+   * Show a file in the most recently active main window (waiting up to
+   * waitMs for one to connect). Resolves with the window's own answer.
+   */
+  wss.requestShow = async (data, { waitMs = 0 } = {}) => {
+    const ws = await waitFor(latestViewer, waitMs);
+    if (!ws) return { ok: false, code: 'NO_WINDOW', error: 'no mdv window is open' };
+    return ask(ws, { ...data, type: 'show' });
+  };
+
+  /**
+   * The pop-out window for `key`: focus it if it is open (waiting up to
+   * waitMs for it to connect and render). Resolves with its status.
+   */
+  wss.requestPopout = async (key, { waitMs = 0 } = {}) => {
+    const find = () => {
+      for (const [ws, info] of popouts) {
+        if (info.key === key && isClientReady(ws)) return ws;
+      }
+      return null;
+    };
+    const ws = await waitFor(find, waitMs);
+    if (!ws) return { ok: false, code: 'NO_WINDOW', error: 'the pop-out window is not open' };
+    return ask(ws, { type: 'popout_focus' });
+  };
 
   wss.broadcast = (data) => {
     const message = JSON.stringify(data);
@@ -79,19 +169,6 @@ export function setupWebSocket(server) {
         client.send(message);
       }
     });
-  };
-
-  /** Send to main viewer windows only; returns how many got it. */
-  wss.broadcastToViewers = (data) => {
-    const message = JSON.stringify(data);
-    let sent = 0;
-    viewerClients.forEach((client) => {
-      if (isClientReady(client)) {
-        client.send(message);
-        sent++;
-      }
-    });
-    return sent;
   };
 
   wss.clientWatches = clientWatches;

@@ -390,6 +390,33 @@ body.sidebar-dragging .main {
 }
 
 .toolbar-spacer { flex: 1; }
+/* 0.6.18: with one file open (no tab bar) the spacer carries the file name */
+.toolbar-spacer {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-align: center;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+/* 0.6.18 present view (modules/presentView.js): only the document. A folded
+   sidebar is not rendered at all (its file names must not be on a shared
+   screen); unfolding it with the toggle shows it as usual. */
+body.present-mode .sidebar.collapsed,
+body.present-mode .resize-handle,
+body.present-mode #tabBar,
+body.present-mode #editToggle,
+body.present-mode #pdfStyleToggle,
+body.present-mode #pdfStylePanel,
+body.present-mode #reviewModeToggle,
+body.present-mode #diffToggleBtn,
+body.present-mode #diffConfirmBtn,
+body.present-mode #searchBoxToggle,
+body.present-mode #shutdownBtn {
+    display: none !important;
+}
 
 .pdf-style-panel {
     display: flex;
