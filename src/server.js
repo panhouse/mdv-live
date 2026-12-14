@@ -51,10 +51,7 @@ function setupApiRoutes(app, options) {
       version: VERSION,
       // 0.6.18: what this server can do — `mdv show` only reuses a server
       // that answers show requests window-by-window ('show-reply').
-      features: ['show-reply', 'doc-style'],
-      // mdv.config.json 由来の PDF スタイル初期値（rootDir 相対）。
-      // フロントはユーザー未設定（localStorage 空）のときだけ採用する。
-      pdfStyleDefaults: app.locals.pdfStyleDefaults || {}
+      features: ['show-reply', 'doc-style']
     });
   });
 
@@ -75,15 +72,12 @@ function setupApiRoutes(app, options) {
  * @returns {{ app: express.Application, server: http.Server, watcher: FSWatcher, wss: WebSocketServer, port: number, start: () => Promise<{port: number}>, stop: () => Promise<void> }}
  */
 export function createMdvServer(options) {
-  const { rootDir, port = DEFAULT_PORT, depth = DEFAULT_DEPTH, pdfStyleDefaults } = options;
+  const { rootDir, port = DEFAULT_PORT, depth = DEFAULT_DEPTH } = options;
 
   const app = express();
   const server = createServer(app);
 
   app.locals.rootDir = path.resolve(rootDir);
-  // mdv.config.json の css/pdfOptions（rootDir 相対）。/api/info 経由で
-  // Web UI の Style パネル初期値になる。
-  app.locals.pdfStyleDefaults = pdfStyleDefaults || {};
   // Change-tracking backend (0.6.3): one journal instance for the whole
   // server. src/api/diff.js reads/records against it per-request;
   // src/watcher.js records a snapshot on every filesystem change (wired

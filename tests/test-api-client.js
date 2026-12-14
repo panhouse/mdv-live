@@ -191,11 +191,4 @@ describe('apiClient — MDVApi HTTP conventions', () => {
     // connection failures themselves as the server disappears mid-request).
     assert.equal(result, sentinel);
   });
-
-  it('fetchRawCss(path) GETs /raw/:path without encoding', async () => {
-    const calls = stubFetch(fakeResponse());
-    await MDVApi.fetchRawCss('styles/report.css');
-    assert.equal(calls[0].url, '/raw/styles/report.css');
-    assert.equal(calls[0].options, undefined);
-  });
 });

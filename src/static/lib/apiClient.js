@@ -117,15 +117,6 @@ function shutdown() {
 }
 
 /**
- * GET /raw/:path — fetch a raw (unrendered) file, e.g. a PDF style CSS file
- * for live preview. Returns the raw Response (not parsed) so callers can
- * inspect `.ok` / `.status` and read `.text()` themselves.
- */
-function fetchRawCss(path) {
-  return fetch('/raw/' + path);
-}
-
-/**
  * GET /api/search?q=&limit= — full-text search across the tree
  * (src/services/search.js). Returns the raw Response (not parsed, mirrors
  * fetchFile/fetchTree) so the caller can inspect `.ok`/`.status` and parse
@@ -178,7 +169,6 @@ const api = {
   moveItem,
   deleteFile,
   shutdown,
-  fetchRawCss,
   search,
   diff
 };
@@ -197,7 +187,6 @@ export {
   moveItem,
   deleteFile,
   shutdown,
-  fetchRawCss,
   search,
   diff,
   api as MDVApi

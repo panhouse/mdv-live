@@ -106,13 +106,6 @@
                     別ウィンドウ
                 </button>
 
-                <button class="toolbar-btn" id="pdfStyleToggle" title="PDF style settings" aria-label="PDF style settings">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01" />
-                    </svg>
-                    Style
-                </button>
-
                 <!-- 0.6.12 (modules/reviewMode.js): Word's 校閲/Review tab mental
                      model — ONE permanent, always-visible button gates the ENTIRE
                      review surface (unread ●/counts/header chip, 「次の変更 N」/
@@ -170,19 +163,6 @@
                         </svg>
                     </button>
                 </div>
-            </div>
-
-            <div class="pdf-style-panel hidden" id="pdfStylePanel">
-                <label>
-                    <span>CSS</span>
-                    <input type="text" id="pdfStylePath" placeholder="report.css (rootDir からの相対パス)" title="rootDir 配下の .css ファイルパス。例: report.css または subdir/style.css">
-                </label>
-                <label>
-                    <span>PDF options</span>
-                    <input type="text" id="pdfOptionsPath" placeholder="pdf-options.json (省略可。空なら印刷ダイアログ)" title="rootDir 配下の .json ファイルパス。指定すると md-to-pdf が margin/format を適用してサーバー PDF 自動 DL。空なら印刷ダイアログ経路。">
-                </label>
-                <button class="toolbar-btn" id="pdfStyleApply">Apply</button>
-                <button class="toolbar-btn" id="pdfStyleClear">Clear</button>
             </div>
 
             <!-- Tab bar -->

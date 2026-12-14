@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.27] - 2026-12-14
+
+### Removed
+
+- 普通の画面：上の帯の Style ボタンと、その欄（CSS・PDF options のパス入力・Apply・Clear）をなくす。文書のスタイルを決めるのは Claude Code だけ（`mdv show/pdf --style`、md の前文 `css:`、`mdv.config.json` の `css`）。前にこの欄で入れたパスがブラウザに残っていても、もう画面にも PDF にも効かない。画面のスタイルと PDF ボタンは今までどおり文書のスタイルに従う。
+
+### Changed
+
+- `mdv.config.json` に `pdfOptions` だけ（`css` なし）を書いた時も、画面の PDF ボタンと `mdv pdf` がその PDF options を使う（今までは画面では Style 欄を通してだけ効いていた）。
+
 ## [0.6.25] - 2026-12-14
 
 ### Fixed
