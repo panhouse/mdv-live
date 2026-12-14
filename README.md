@@ -5,6 +5,16 @@
 [![npm version](https://badge.fury.io/js/mdv-live.svg)](https://www.npmjs.com/package/mdv-live)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
+## Claude Code（AI エージェント）から使う
+
+エージェントが書いた Markdown を、スタイルを当てて相手に見せる・PDF にする使い方は [`docs/agent.md`](docs/agent.md) の1枚にまとめてあります（見せる・節だけ別ウィンドウ・スタイルを決める・PDF・失敗コード）。人は CSS のパスも設定も入れません。Claude Code には次の一言を貼れば、道具とスキルを自分で置きます。
+
+```text
+npm install -g mdv-live で mdv を入れて、
+mkdir -p ~/.claude/skills/mdv && cp "$(npm root -g)/mdv-live/docs/agent.md" ~/.claude/skills/mdv/SKILL.md
+でスキルに置いて。以後 Markdown を見せる・PDF にする時はこのスキルに従って。
+```
+
 ## Features
 
 - 📁 左側にフォルダツリー表示（遅延読み込み対応）
@@ -20,7 +30,7 @@
 - ✏️ **インラインエディタ + 自動保存** — `Cmd+E` で編集モード、入力 → 1500ms で自動保存（0.5.17+）
 - ✅ タスクリスト（チェックボックス）対応
 - 📥 PDF出力（Cmd+P / CLI convert）
-- 🎛️ PDF用CSS・PDF options指定（CLI / Web UI）
+- 🎛️ PDF用CSS・PDF options指定（CLI・`mdv.config.json`）
 - 🎬 動画/音声ストリーミング再生（Range Request対応・非対応コーデックは案内+ダウンロードにフォールバック）
 - 📊 **Office 雰囲気プレビュー** — `.xlsx`/`.pptx`/`.docx` の中身をレイアウト再現なしで素早く確認（0.6.0+）
 - 📤 ファイルアップロード（ドラッグ&ドロップ）
@@ -158,7 +168,9 @@ mdv convert \
 
 `src/styles/report.example.css` と `src/styles/report.pdf-options.example.json` はサンプルです。必要に応じて任意の CSS / JSON ファイルを指定してください。
 
-#### `mdv show` / `mdv pdf` / `mdv styles`（AI エージェント向けの入口, 0.6.18〜0.6.19）
+#### `mdv show` / `mdv pdf` / `mdv styles`（AI エージェント向けの入口, 0.6.18〜）
+
+エージェントに読ませる1枚は [`docs/agent.md`](docs/agent.md)（失敗コードの一覧つき）。下はその背景の説明です。
 
 ```bash
 mdv styles --json                                              # 選べるスタイル（名前・呼び名・何向けか・場所）
@@ -201,36 +213,13 @@ mdv convert doc.md --style onepager --json
 # {"ok":true,"output":"/…/doc.pdf","style":"/…/onepager.css","pdfOptions":"/…/pdf-options-onepager.json","pages":1,"fresh":true,…}
 ```
 
-### Web UI
+### スタイルを決めるのは Claude Code（AI エージェント）
 
-ビューア上部の `Style` ボタンを押すとパネルが開き、以下を指定できます。
+人は CSS のパスを画面に入れません。スタイルは次の3つで決まり、画面と `mdv pdf` が同じ物を使います（細目は [`docs/agent.md`](docs/agent.md)）。
 
-- **CSS** — サーバー起動時の `rootDir` からの相対パス (例: `report.css`、`subdir/style.css`)
-- **PDF options** — `rootDir` からの相対パス (例: `pdf-options.json`)。省略可
-
-`Apply` を押すと CSS は Markdown プレビューにも反映されます。`Clear` で解除。
-
-#### PDF ボタン押下時の挙動 (Markdown ファイル)
-
-| CSS | PDF options | PDF ボタン押下で |
-|---|---|---|
-| 空 | 空 | OS の **印刷ダイアログ** (`window.print()`) |
-| 入れる | 空 | OS の印刷ダイアログ。preview の CSS が styled DOM として print engine に渡る |
-| 入れる/空 | **入れる** | サーバー側 `md-to-pdf` で **styled PDF を自動 DL** (`@page` で margin/format を JSON 制御したいときの本格モード) |
-
-`PDF options` を入れない限り印刷ダイアログ経由になるので、ふだんは CSS だけ指定すれば OK。
-
-#### Claude Code との連携
-
-CSS を Claude Code に生成させるとき、**サーバーの `rootDir` 配下** に保存して相対パスを Style パネルに入力してください。例:
-
-```
-$ mdv ~/notes        # rootDir = ~/notes
-# Claude Code で ~/notes/report.css を生成
-# Style パネル CSS 欄に "report.css" を入力 → Apply
-```
-
-ファイルが見つからない場合 `Style failed: CSS not found: <path>` がステータスバーに出ます。
+- **ファイルごと**：`mdv style <file> <名前>`（`mdv show`／`mdv pdf` の `--style <名前>` でも同じ）。案件フォルダの `.mdv/state.json` に覚える（md は書き換えない）。
+- **案件の既定**：`mdv style <フォルダ> <名前>`＝そのフォルダの `mdv.config.json` の `css` に書く（下の Config File）。
+- **md の front matter の `css:`**：人が書いた物を読むだけ。
 
 ### ポート自動増分
 
@@ -275,12 +264,10 @@ MDV server running at http://localhost:8643
 | `port` | number | ビューワ（`-p, --port` 相当） |
 | `depth` | number | ビューワ（`-d, --depth` 相当） |
 | `open` | boolean | ビューワ（`--no-browser` の逆） |
-| `css` | string（`mdv.config.json` からの相対パス） | `mdv convert` の `-s` 相当 **+ ビューワの Style パネル初期値** |
-| `pdfOptions` | string（同上） | `mdv convert` の `--pdf-options` 相当 **+ ビューワの Style パネル初期値** |
+| `css` | string（スタイルの名前、または `mdv.config.json` からの相対パス） | その案件の既定のスタイル（画面・`mdv pdf`）。`mdv convert` の `-s` 相当 |
+| `pdfOptions` | string（`mdv.config.json` からの相対パス） | `mdv pdf`・`mdv convert` の `--pdf-options` 相当 |
 
-`css` / `pdfOptions` はビューワ起動時に Style パネルへ自動で入るので、
-プロジェクトごとの PDF スタイルが「開いただけで」適用されます。パネルで
-手動設定した値（ブラウザに記憶）が常に優先されます。
+`css` は案件の既定です。ファイルごとに `--style` で覚えた物と、md の front matter の `css:` が在れば、そちらが先に効きます。
 
 **優先順位: CLI 引数 > `mdv.config.json` > 組み込みデフォルト**。未知のキーは
 警告を出して無視されます（エラーにはなりません）。
@@ -419,10 +406,10 @@ Marp ファイルを開いた状態で **`P` キー** を押すと、別ウィ�
 - **保存失敗時** (ネットワーク断など) はエディタを閉じず Edit モードに留まります。`Error: ...` が表示されたらリトライしてください
 - **Discard-on-close** (✕ で未保存タブを閉じる): 確認ダイアログが出ます。サーバーが既にリクエストを受信した直後の race window では、その時点までの内容がファイルに残る可能性があります（ダイアログに注記あり）
 
-## 別ウィンドウに取り出す（0.6.18）
+## 別ウィンドウに取り出す
 
-コードブロック（罫線の図など）や見出しにマウスを乗せると右上／見出しの横に小さなボタンが出ます。
-押すと、そのブロックだけ／その見出しの節（次の同じ深さの見出しまで）だけを別ウィンドウで開き、元のファイルが変わると追従します。
+ツールバーの「Pop out」ボタン（0.6.25 までの字は「別ウィンドウ」）を押すと、今のページを丸ごと見せる画面（中身だけ）で別ウィンドウに開き、元のファイルが変わると追従します。
+コードブロック（罫線の図など）や見出しの節だけを別ウィンドウに出すのは CLI から：`mdv show <file> --heading <見出し> --popout [--block [n]]`（[`docs/agent.md`](docs/agent.md)）。
 開いているファイルが1つの時は、上のタブの帯を出しません（2つ目を開くと出ます）。
 
 ## Keyboard Shortcuts
