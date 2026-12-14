@@ -20,12 +20,14 @@ test.describe.configure({ mode: 'serial' });
 let fixtureDir;
 let server;
 const DOC = [
+  // a document's own <style> with !important (the 271 logic tree does this)
+  '<style>pre code{font-size:16.5px!important}</style>', '',
   '# 企画', '',
   '## 第2回（12/7）話の筋', '', '前回の話。', '',
   '## 第3回（12/14）話の筋', '',
   '```', '問い', '├── 答え', '└── やり方', '```', '',
   '## 次の節', '', '後ろの段落。', '',
-  '```', '├── ' + 'とても長い行の木の枝で、右の端まで続いて最後に終わりの印がある'.repeat(4) + '【終わり】', '```', '',
+  '```', '├── ' + 'とても長い行の木の枝で、右の端まで続いて最後に終わりの印がある'.repeat(8) + '【終わり】', '```', '',
   '[別のファイル](../顧客A社/秘密の議事録.md)', ''
 ].join('\n');
 

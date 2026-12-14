@@ -88,7 +88,7 @@ export const PresentView = {
         for (const pre of root.querySelectorAll('.markdown-body pre')) {
             const text = pre.querySelector('code') || pre;
             if (text.classList.contains('language-mermaid')) continue;
-            text.style.fontSize = '';
+            text.style.removeProperty('font-size');
             pre.classList.remove('present-code-scroll');
             const cs = getComputedStyle(pre);
             const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
@@ -97,7 +97,8 @@ export const PresentView = {
                 natural: pre.scrollWidth - pad,
                 available: pre.clientWidth - pad
             });
-            if (fontPx !== null) text.style.fontSize = fontPx + 'px';
+            // important: a document's own <style> may pin the font with !important
+            if (fontPx !== null) text.style.setProperty('font-size', fontPx + 'px', 'important');
             if (scroll) pre.classList.add('present-code-scroll');
         }
     }
