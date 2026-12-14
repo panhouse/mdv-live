@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.24] - 2026-12-14
+
+### Changed
+
+- 普通の画面：開いているファイルが1つの時に上の帯の真ん中へ出していたファイル名を出さない。名前はウィンドウの題（ブラウザのタブ）に出る。
+- 普通の画面：コードブロックと見出しにマウスを乗せると出ていた「別ウィンドウで開く」ボタンをやめ、上の帯に「別ウィンドウ」ボタンを1つ置く。押すと、今のページを丸ごと見せる画面（中身だけ・ファイルの変更に追従）で別ウィンドウに開く。同じファイルは同じウィンドウを使い回す。`mdv show --popout`（節・コードブロックだけの別ウィンドウ）は CLI から使える。
+
 ## [0.6.23] - 2026-12-14
 
 ### Changed

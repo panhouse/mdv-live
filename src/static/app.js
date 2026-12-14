@@ -29,6 +29,7 @@ import { TabManager } from './modules/tabs.js';
 import { applyRenderedFile } from './modules/renderedFile.js';
 import { EditorManager } from './modules/editor.js';
 import { PrintManager } from './modules/print.js';
+import { PageWindow } from './modules/pageWindow.js';
 import { ContextMenuManager } from './modules/contextMenu.js';
 import { DragDropManager } from './modules/dragDrop.js';
 import { KeyboardManager } from './modules/keyboard.js';
@@ -291,6 +292,7 @@ async function init() {
     ResizeHandler.init();
     EditorManager.init();
     PrintManager.init();
+    PageWindow.init();
     ShutdownManager.init();
     DialogManager.init();
     ContextMenuManager.init();
