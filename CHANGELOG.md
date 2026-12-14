@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - README を 0.7.0 の使い方に合わせた。先頭を「Claude Code（や Codex）に頼むだけ」にし、貼る一言は `mdv --help` から同梱の `docs/agent.md` を毎回読む短い SKILL.md を置く形にした（写しが古いまま残らない）。コマンドの説明は後ろの早見にまとめ、今の `mdv style`／`mdv styles new`／`mdv show --popout`／`mdv pdf` と、入れた直後のスタイルは `default`（標準）だけである事に合わせた。
 
+- 点検（Astra・Carbon）を受けて README の初回設定を直した：前提（Node.js 18 以上・npm）を先頭に、入れ方は `npm install -g mdv-live@latest`、貼る一言は AI に SKILL.md を作らせる形（OS を問わない）にし、既に在る SKILL.md の扱い（入口が在れば何もしない／0.7.0 以前の丸写しは `SKILL.md.bak` に退避して置き換える／自分の決まりは残して2行を足す）・古い mdv の入れ直し・Codex の置き場（`~/.agents/skills/mdv/SKILL.md`）を書いた。`docs/agent.md` は、合うスタイルが無い時に `mdv styles new` で作る手順とサンプル CSS の場所、最低版 0.7.0、`SERVER_CHANGED`・`READ_FAILED`、`server` の中身、md や設定ファイルを人の了承なしに直さない・消さない事に合わせた。`mdv --help` の使い方と例は `show`／`pdf`／`style` を主にし、入れた直後でも動く例にした（コードの変更はヘルプの文だけ）。README の細目（`npm install -g mdv-live --include=optional`・`mdv -k` の例・校閲ボタンの説明・PDF の設定の探す順・スタイルの効く順）も実装に合わせた。
+
 - 依存を上げ、`npm audit --omit=dev` を 0 件に戻した（express 4.22.3・qs、overrides で PDF 用の puppeteer-core を 26 系に、KaTeX を 0.19 系にそろえた）。
 
 ## [0.7.0] - 2026-12-15
