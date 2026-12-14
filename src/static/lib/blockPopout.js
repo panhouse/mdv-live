@@ -142,7 +142,7 @@ export function popoutUrl(path, anchor) {
 /** Parse the pop-out page's query string → {path, anchor}. */
 export function parsePopoutQuery(search) {
     const params = new URLSearchParams(search);
-    let anchor = null;
+    let anchor;
     try { anchor = JSON.parse(params.get('a') || 'null'); } catch { anchor = null; }
     return { path: params.get('path') || '', anchor };
 }

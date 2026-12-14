@@ -185,11 +185,11 @@ describe('automatic CSS choice (mdv pdf / mdv show --json)', () => {
     assert.match(r.error, /not found/);
   });
 
-  it('the nearest styles/ folder with exactly one CSS is used, from any depth below it', () => {
+  it('a project styles/ CSS is never applied implicitly: nothing named -> undecided + candidates (mdv pdf refuses)', () => {
     const r = resolveAutoStyle(md('one', 'deep', 'er', 'x.md'), '# x', opts());
-    assert.strictEqual(r.source, 'styles-folder');
-    assert.strictEqual(r.css, md('one', 'styles', 'report.css'));
-    assert.strictEqual(r.pdfOptions, md('one', 'styles', 'pdf-options.json'));
+    assert.strictEqual(r.source, 'undecided');
+    assert.strictEqual(r.css, null);
+    assert.deepStrictEqual(r.candidates, [md('one', 'styles', 'report.css')]);
   });
 
   it('never looks above the project: a styles/ folder outside it is not used', () => {
@@ -201,7 +201,7 @@ describe('automatic CSS choice (mdv pdf / mdv show --json)', () => {
   it('several CSS files: nothing is guessed, candidates are listed', () => {
     const r = resolveAutoStyle(md('two', 'x.md'), '# x', opts());
     assert.strictEqual(r.css, null);
-    assert.strictEqual(r.source, 'default');
+    assert.strictEqual(r.source, 'undecided');
     assert.deepStrictEqual(r.candidates, [md('two', 'styles', 'a.css'), md('two', 'styles', 'b.css')]);
   });
 
