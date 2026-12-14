@@ -24,10 +24,10 @@ npm install -g mdv-live@latest
 ````text
 mdv（Markdown を見せる・PDF にする道具）を使えるようにして。
 
-1. `mdv --help` を打つ。mdv が無い、または出力に「AI agents: read this guide first →」の行が無い（古い）時は `npm install -g mdv-live@latest` で入れ直す。
+1. `npm install -g mdv-live@latest` で mdv を入れる（入っていても最新にする）。
 2. `~/.claude/skills/mdv/SKILL.md` を、下の「SKILL.md の内容」で作る。既にそのファイルが在る時は、中を読んでこう扱う：
-   - 「`mdv --help` を打ち」で始まる入口の行が既に在る → 何もしない。
-   - 見出し「# mdv を AI エージェント（Claude Code）から使う」が在る（mdv 0.7.0 以前の README の手順で置いた手順書の丸写し）→ 同じフォルダの `SKILL.md.bak` に退避してから、下の内容で置き換える。
+   - 「AI agents: read this guide first」を含む入口の行が既に在る → 何もしない。
+   - 見出し「# mdv を AI エージェント（Claude Code）から使う」が在る（mdv 0.7.0 以前の README の手順で置いた手順書の丸写し）→ 同じフォルダの `SKILL.md.bak` に退避してから、下の内容で置き換える（`SKILL.md.bak` が既に在れば上書きせず、`SKILL.md.bak.1`・`.bak.2` と空いている名前を使う）。
    - そのどちらでもなく、自分で足した決まりが在る → その決まりは残し、前文（`---` で囲んだ所）の直後に、下の本文の2行を足す（前文が無ければ下の前文も足す）。
 3. 何をしたか（新しく作った／何もしなかった／置き換えた／2行を足した）を1行で返す。
 
@@ -44,7 +44,7 @@ mdv を使う前に毎回 `mdv --help` を打ち、出力の「AI agents: read t
 ```
 ````
 
-- mdv 0.7.0 以前の README の手順でスキルを置いた方も、同じ一言を貼れば済みます（古い丸写しを退避して置き換えます）。
+- mdv 0.7.0 以前の README の手順でスキルを置いた方も、同じ一言を貼れば済みます（mdv を最新にし、古い丸写しを退避して置き換えます）。
 - スキルを作った・直した後は、新しい会話で頼んでください（その会話で前に読んだスキルの中身が残っていることがあります）。
 
 **Codex の場合**：同じ一言の `~/.claude/skills/mdv/SKILL.md` を `~/.agents/skills/mdv/SKILL.md`（Codex のユーザーのスキルの置き場。[Codex の skills](https://developers.openai.com/codex/skills/)）に替えて貼ります。`AGENTS.md` に足す場合は、本文の2行の前に「Markdown を相手に見せる・PDF にする・見た目を整える時は mdv を使う。」の1文も足します。Codex の枠（サンドボックス）の中ではサーバーを立てられない事があります（`SERVER_START_DENIED`）。その時の手順は [`docs/agent.md`](docs/agent.md) にあります。
