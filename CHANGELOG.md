@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.30] - 2026-12-14
+
+### Fixed
+
+- 見せる画面（`?view=present`）と別ウィンドウ＝相手が会議室のモニターで読む所を、A4 の PDF 向けのスタイル（提案書・契約書）のままにしない。画面だけ（`@media screen`・PDF は今のまま＝ページ割りは変わらない）で、表の字を 15px 以上・コードの字を 14px 以上にし、黒いコードブロックを薄いグレー地に濃い字にする。スタイルが付いている時は、画面の側の見出しの下線（PDF に無い）を消す。幅が足りない広いコードブロック（ロジックツリー）は、字を少し縮めて（12px まで）収まらなければ、元の大きさのまま折り返す（横送りにしない）。木は枝の記号を左の列に残し、折り返した字は枝の右にそろえる。別ウィンドウも同じ形にする。スタイルを替えた時は、替える前に画面の一番上に見えていた段落・見出しが、替えた後も同じ高さに来るように戻す（scrollTop の数でなく要素で）。
+- 画面側のエラーコードの写し（`src/static/lib/errorCodes.js`）に `OUTPUT_INVALID`・`CATALOG_INVALID` を足し、サーバー側の `ERROR_STATUS`（#43）とそろえる。
+
 ## [0.6.29] - 2026-12-14
 
 ### Fixed

@@ -81,7 +81,9 @@ test('a style change reaches the open windows of that file only, without redrawi
   await expect(present.locator('#content h1')).toHaveCSS('color', 'rgb(200, 0, 0)', { timeout: 4000 });
   await expect(popout.locator('#popoutBody h1')).toHaveCSS('color', 'rgb(200, 0, 0)', { timeout: 4000 });
   for (const page of [normal, present]) {
-    expect(await page.locator('#content').evaluate((el) => el.scrollTop)).toBe(600);
+    // 0.6.30: kept by element (lib/scrollAnchor.js) — the present window
+    // drops the viewer's 1px h1 underline once a style is on, so ±2px
+    expect(Math.abs(await page.locator('#content').evaluate((el) => el.scrollTop) - 600)).toBeLessThanOrEqual(2);
     await expect(page.locator('#content p[data-same-node="1"]')).toHaveCount(1); // not redrawn
   }
 
@@ -90,7 +92,7 @@ test('a style change reaches the open windows of that file only, without redrawi
   await expect(normal.locator('#content h1')).toHaveCSS('color', 'rgb(0, 0, 210)', { timeout: 4000 });
   await expect(present.locator('#content h1')).toHaveCSS('color', 'rgb(0, 0, 210)', { timeout: 4000 });
   await expect(popout.locator('#popoutBody h1')).toHaveCSS('color', 'rgb(0, 0, 210)', { timeout: 4000 });
-  expect(await present.locator('#content').evaluate((el) => el.scrollTop)).toBe(600);
+  expect(Math.abs(await present.locator('#content').evaluate((el) => el.scrollTop) - 600)).toBeLessThanOrEqual(2);
 
   // (c) the window on another file is untouched
   expect(await color(other, '#content h1')).toBe(otherBefore);
