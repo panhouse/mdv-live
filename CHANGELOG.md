@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.39] - 2026-12-14
+
+### Fixed
+
+- 通常画面・見せる画面・別ウィンドウで、本文の `<style>`、`@layer` などの宣言直後の規則、固定配置が文書の枠を越えて操作や警告を隠す問題を修正。画面では `@import` を除き、PDF の処理は維持。`mdv styles new --from` でも `標準` と CSS パスを使えるようにし、`mdv --help` から CSS 編集時の注意をまとめた同梱ガイドへ案内する。
+
 ## [0.6.37] - 2026-12-14
 
 ### Fixed
