@@ -11,7 +11,7 @@
 
 ### 1. 入れる
 
-前提は Node.js 18 以上と npm です（`node -v` で確かめる）。
+前提は Node.js 22.12 以上と npm です（`node -v` で確かめる。PDF を作る部品が 22.12 以上を求めます）。
 
 ```bash
 npm install -g mdv-live@latest
@@ -550,7 +550,7 @@ maps, and `CLAUDE.md` for the coding conventions.
 
 ## Requirements
 
-- Node.js 18+
+- Node.js 22.12+
 
 ## Migration from Python version
 
