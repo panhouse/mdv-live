@@ -46,6 +46,9 @@ export const ERROR_STATUS = Object.freeze({
   PART_NOT_FOUND: 409, // the pop-out could not find its part (keeps its last view)
   STYLE_NOT_FOUND: 404, // the CSS the file names does not exist
   STYLE_UNDECIDED: 409, // no CSS named, but the project has styles/ to choose from
+  // 0.6.31
+  OUTPUT_INVALID: 400, // `mdv pdf/convert -o`: not a .pdf, or the input file itself (nothing is written)
+  CATALOG_INVALID: 500, // a preset folder's styles.json is not the documented shape
   // client-only codes (do not produce HTTP responses)
   NETWORK_ERROR: 0,
   DEGRADED: 0

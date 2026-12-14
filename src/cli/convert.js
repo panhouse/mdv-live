@@ -161,6 +161,26 @@ async function checkMarkdownInput(resolved, given = resolved) {
 }
 
 /**
+ * The output must be a `.pdf` path that is not the input itself (0.6.31):
+ * the finished PDF replaces whatever is at the output path, so
+ * `-o doc.md` / `-o style.css` / `-o mdv.config.json` used to destroy that
+ * file and still answer ok:true.
+ * @returns {Promise<{code: string, error: string}|null>}
+ */
+async function checkOutputPath(input, output) {
+  if (!output) return null;
+  const out = path.resolve(output);
+  if (path.extname(out).toLowerCase() !== '.pdf') {
+    return { code: 'OUTPUT_INVALID', error: `the output must be a .pdf file (nothing was written): ${output}` };
+  }
+  const real = async (p) => fs.realpath(p).catch(() => path.resolve(p));
+  if (await real(out) === await real(input)) {
+    return { code: 'OUTPUT_INVALID', error: `the output is the input file (nothing was written): ${output}` };
+  }
+  return null;
+}
+
+/**
  * Convert markdown to PDF using the appropriate tool.
  * - Marp slides: use marp-cli (style option ignored)
  * - Regular markdown: use md-to-pdf with optional style preset
@@ -191,7 +211,7 @@ export async function convertToPdf(inputPath, outputPath, styleArg, pdfOptionsPa
     return 1;
   };
 
-  const inputProblem = await checkMarkdownInput(resolved, inputPath);
+  const inputProblem = await checkMarkdownInput(resolved, inputPath) || await checkOutputPath(resolved, outputPath);
   if (inputProblem) return failure(inputProblem.code, inputProblem.error);
 
   const content = await fs.readFile(resolved, 'utf-8');
@@ -216,7 +236,11 @@ export async function convertToPdf(inputPath, outputPath, styleArg, pdfOptionsPa
   let effectiveStyle = styleArg;
   let effectivePdfOptions = pdfOptionsPath;
   if (styleArg && !Object.hasOwn(PRESETS, styleArg) && looksLikePresetName(styleArg)) {
-    const preset = (deps.findPreset || findPreset)(styleArg);
+    let preset;
+    try { preset = (deps.findPreset || findPreset)(styleArg); } catch (e) {
+      if (e.code !== 'CATALOG_INVALID') throw e;
+      return failure(e.code, e.message);
+    }
     if (!preset) {
       const known = [...Object.keys(PRESETS), ...(deps.listPresets || listPresets)().map((p) => p.name)];
       return failure('STYLE_NOT_FOUND', `Style preset not found: ${styleArg}\n  Presets: ${known.join(', ')}\n  Or pass a CSS file path (e.g. ./my-style.css). See: mdv convert --list-styles`);
@@ -287,7 +311,7 @@ export async function runConvert({ values, positionals = [] }, { auto = false, h
   if (auto) {
     // 0.6.19: a wrong input (a .pdf, a missing file) fails before any style
     // is remembered for it.
-    const problem = await checkMarkdownInput(path.resolve(input), input);
+    const problem = await checkMarkdownInput(path.resolve(input), input) || await checkOutputPath(path.resolve(input), values.output);
     if (problem) {
       if (values.json) process.stdout.write(JSON.stringify({ ok: false, ...problem, input: path.resolve(input) }) + '\n');
       else console.error(`Error: ${problem.error}`);
@@ -344,7 +368,7 @@ export async function pdfStyleFor(abs, style, { home } = {}) {
   if (style) {
     const find = home ? (n) => findPreset(n, presetDirs({ home })) : undefined;
     const chosen = resolveStyleOption(abs, style, { ...(find ? { find } : {}), ...homeOpt });
-    if (!chosen.ok) return { ok: false, code: 'STYLE_NOT_FOUND', error: chosen.error, extra };
+    if (!chosen.ok) return { ok: false, code: chosen.code || 'STYLE_NOT_FOUND', error: chosen.error, extra };
     if (isMarp(content)) {
       return { ok: true, css: chosen.css, pdfOptions: chosen.pdfOptions, extra: { styleName: chosen.name, styleReason: 'option' } };
     }

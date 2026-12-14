@@ -44,7 +44,7 @@ import { extractBlocks, extractHeadings } from '../rendering/headings.js';
 import { blockAnchor, matchHeading, popoutKey, popoutUrl, sectionAnchor } from '../static/lib/blockPopout.js';
 import { projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
 import { rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
-import { styleChoices } from '../styles/presetDirs.js';
+import { presetDirs, styleChoices } from '../styles/presetDirs.js';
 import { UsageError } from './errors.js';
 
 export const SHOW_OPTIONS = {
@@ -156,7 +156,8 @@ export async function discoverServers({ startPort = DEFAULT_PORT, span = SHOW_PO
       const { status, body } = await fetcher(`http://127.0.0.1:${port}/api/info`);
       if (status === 200 && body && typeof body.rootPath === 'string' && typeof body.version === 'string') {
         const features = Array.isArray(body.features) ? body.features : [];
-        return { port, root: realpathOrResolve(body.rootPath), version: body.version, features };
+        const styleDirs = Array.isArray(body.styleDirs) ? body.styleDirs : null;
+        return { port, root: realpathOrResolve(body.rootPath), version: body.version, features, styleDirs };
       }
     } catch {
       // closed port / not mdv
@@ -250,9 +251,19 @@ class ShowError extends Error {
   }
 }
 
-/** Resolve --heading against the file. Pure apart from the inputs. */
+/**
+ * Resolve --heading against the file. Pure apart from the inputs.
+ * 0.6.31: a HEADING_AMBIGUOUS candidate (`A > 概要`, the heading's path)
+ * is accepted as given.
+ */
 export function resolveHeading(content, query) {
-  const picked = matchHeading(extractHeadings(content), query);
+  const headings = extractHeadings(content);
+  const q = String(query || '').trim();
+  if (q.includes(' > ')) {
+    const byPath = headings.filter((h) => h.path.map((x) => x[1]).join(' > ') === q);
+    if (byPath.length === 1) return byPath[0];
+  }
+  const picked = matchHeading(headings, query);
   if (picked.status === 'ok') return picked.heading;
   if (picked.status === 'ambiguous') {
     throw new ShowError('HEADING_AMBIGUOUS', `several headings match "${query}" — give the exact text`, { candidates: picked.candidates });
@@ -342,17 +353,31 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
   try {
     const content = fs.readFileSync(file, 'utf-8');
     const heading = values.heading ? resolveHeading(content, values.heading) : null;
+    // 0.6.31: the main window (and the URL) find a heading by its text —
+    // a path candidate (`B > 概要`) whose text is not unique would land on
+    // the first one. Only the pop-out (anchored by the path) takes it.
+    if (heading && !values.popout && extractHeadings(content).filter((h) => h.text === heading.text).length > 1) {
+      throw new ShowError('HEADING_AMBIGUOUS', `several headings are "${heading.text}" — the main window cannot tell them apart; use --popout with the path (e.g. "${heading.path.map((x) => x[1]).join(' > ')}")`,
+        { candidates: extractHeadings(content).filter((h) => h.text === heading.text).map((h) => h.path.map((x) => x[1]).join(' > ')) });
+    }
     const block = values.block !== undefined ? resolveBlock(content, heading, values.block) : null;
 
     let chosen = null;
     if (typeof values.style === 'string') {
       chosen = resolveStyleOption(file, values.style, deps.findPreset ? { find: deps.findPreset } : {});
-      if (!chosen.ok) throw new ShowError('STYLE_NOT_FOUND', chosen.error);
+      if (!chosen.ok) throw new ShowError(chosen.code || 'STYLE_NOT_FOUND', chosen.error);
     }
 
     const servers = await (deps.discoverServers || discoverServers)();
     let server = pickServer(servers, file);
+    let warning = null;
     if (server) {
+      // 0.6.31: a reused server started with another MDV_STYLES_DIR shows
+      // the same style name with other CSS than `mdv pdf` prints
+      const mine = presetDirs(deps.home ? { home: deps.home } : {});
+      if (server.styleDirs && JSON.stringify(server.styleDirs) !== JSON.stringify(mine)) {
+        warning = `the running server (port ${server.port}) finds styles in ${server.styleDirs.join(', ') || '(none)'}, this command in ${mine.join(', ') || '(none)'} — the screen may use other CSS than mdv pdf; start mdv show from the same environment`;
+      }
       server = { port: server.port, root: server.root, version: server.version, started: false };
     } else {
       const root = realpathOrResolve(values.root || projectRoot(path.dirname(file), deps.home ? { home: deps.home } : {}));
@@ -380,7 +405,8 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
     let effective = null;
     if (chosen) ({ picked: style, effective } = await rememberAndResolve(docPath, content, chosen, autoOpts));
     else style = resolveAutoStyle(docPath, content, autoOpts);
-    if (style.error) throw new ShowError('STYLE_NOT_FOUND', style.error);
+    // 0.6.31: the same code as `mdv pdf` / `mdv style` (a broken state.json is STATE_INVALID)
+    if (style.error) throw new ShowError(style.code || 'STYLE_NOT_FOUND', style.error);
 
     const relPath = path.relative(server.root, docPath).split(path.sep).join('/');
     const url = buildUrl(server.port, relPath, heading && heading.text);
@@ -398,6 +424,7 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
       server,
     };
     if (chosen) result.effective = effective;
+    if (warning) result.warning = warning;
     if (style.css) result.css = style.css;
     if (style.candidates) {
       result.styleCandidates = style.candidates;
@@ -409,7 +436,8 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
       const popUrl = `http://localhost:${server.port}${popoutUrl(relPath, anchor)}`;
       const { opened } = await showOnScreen(server, { path: relPath, popout: { key: popoutKey(relPath, anchor) } }, popUrl, deps);
       Object.assign(result, { status: 'shown', shown: true, view: 'popout', url: popUrl, window: opened ? 'opened' : 'existing' });
-      if (block) result.block = { index: block.index + 1, firstLine: block.firstLine };
+      // 0.6.31: the n asked for (block.index is its place in its own section)
+      if (block) result.block = { index: values.block === '' ? 1 : Number(values.block), firstLine: block.firstLine };
     } else if (values.open) {
       // 0.6.20: the slide too — on a Marp deck the screen looks for the
       // heading on that slide only (an HTML <h1> with the same text on
@@ -431,6 +459,6 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
       const extra = err.code === 'STYLE_NOT_FOUND' ? { ...err.extra, styles: (deps.styleChoices || styleChoices)() } : err.extra;
       return fail(err.code, err.message, extra);
     }
-    return fail(err.code === 'STATE_INVALID' ? 'STATE_INVALID' : 'SHOW_FAILED', err.message);
+    return fail(['STATE_INVALID', 'CATALOG_INVALID'].includes(err.code) ? err.code : 'SHOW_FAILED', err.message);
   }
 }

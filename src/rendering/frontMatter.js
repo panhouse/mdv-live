@@ -9,7 +9,9 @@
  * rules) is body text and stays on screen — hiding it would drop content.
  */
 
-const BLOCK = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+// 0.6.31: a leading BOM (Windows editors save one) is part of the block —
+// without it the front matter showed as body text and its css: was ignored.
+const BLOCK = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 // A top-level mapping key: any text (Japanese too — `顧客: A社`) up to a
 // `:` followed by a space or the end of the line; not a comment, list item
 // or indented line.
@@ -82,7 +84,7 @@ export function readFrontMatter(content) {
 export function pdfSource(content) {
   const text = String(content || '');
   if (matchFrontMatter(text)) return blankFrontMatter(text);
-  return /^---[ \t]*\r?\n/.test(text) ? '\n' + text : text;
+  return /^\uFEFF?---[ \t]*\r?\n/.test(text) ? '\n' + text.replace(/^\uFEFF/, '') : text;
 }
 
 /**
