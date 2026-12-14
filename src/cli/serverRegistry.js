@@ -92,7 +92,7 @@ export function listServers(exec = execSync) {
 /**
  * Kill MDV server(s).
  *
- * @param {string|null} target - Specific PID to kill, or null for all.
+ * @param {string|null} target - Specific PID to kill (only if it is a listed mdv server), or null for all.
  * @param {boolean} killAll - Whether to kill all servers.
  * @param {object} [deps]
  * @param {(command: string, options: object) => string} [deps.exec] - Injectable in place of execSync.
@@ -107,6 +107,12 @@ export function killServers(target, killAll, { exec = execSync, kill = process.k
       return 1;
     }
     const pid = Number(target);
+    // Only stop processes that `mdv -l` would list — never an arbitrary PID.
+    const isMdvServer = getMdvProcesses(exec).some((proc) => Number(proc.pid) === pid);
+    if (!isMdvServer) {
+      console.log(`PID ${pid} はMDVサーバーではないため停止しません（mdv -l で稼働中のサーバーを確認できます）`);
+      return 1;
+    }
     try {
       kill(pid);
       console.log(`PID ${pid} を停止しました`);
