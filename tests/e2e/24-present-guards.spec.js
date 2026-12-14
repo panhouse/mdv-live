@@ -217,3 +217,20 @@ test('dogfood 0.6.20: the present window\'s DOM carries no folder name, even on 
   const html = await page.evaluate(() => document.documentElement.outerHTML);
   expect(html.includes('顧客Z社_秘')).toBe(false);
 });
+
+test('dogfood 0.6.21: pop-out in a narrow window — "fit" shrinks the highlighted tree so its right end is inside the window', async ({ context }) => {
+  const opened = [];
+  const r = await show('wide/doc.md', { popout: true, block: '' }, { openUrl: async (u) => { const p = await context.newPage(); opened.push(p); await p.goto(u); }, openWaitMs: 10_000 });
+  expect(r.out).toMatchObject({ shown: true, view: 'popout' });
+  const pop = opened[0];
+  await expect(pop.locator('#popoutScale pre code.hljs')).toContainText('【終わり】');
+  await pop.setViewportSize({ width: 430, height: 700 });
+  await expect(pop.locator('#popoutFit')).toHaveAttribute('aria-pressed', 'true');
+  // the right end of the text (not the box: highlight.js makes <code> scroll by itself)
+  await expect.poll(() => pop.evaluate(() => {
+    const r = document.createRange();
+    r.selectNodeContents(document.querySelector('#popoutScale pre code'));
+    return Math.round(r.getBoundingClientRect().right - document.documentElement.clientWidth);
+  })).toBeLessThanOrEqual(0);
+  await pop.close();
+});

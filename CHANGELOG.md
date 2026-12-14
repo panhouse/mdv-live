@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.22] - 2026-12-14
+
+### Fixed
+
+- 別ウィンドウ（`--popout`・コードブロック）：「幅に合わせる」が入でも、ウィンドウを細くすると字が縮まずツリーの右が切れていた（幅 430 で中身 489px＞箱 402px）。highlight.js がコードを自分で横に動く箱にしていたため（0.6.20 で見せる画面について直した物と同じ）→ コードの箱をはみ出させて、縮める量を正しく測る。
+
 ## [0.6.21] - 2026-12-14
 
 ### Fixed — dogfood（0.6.20 を実の CLI と画面で通した）
