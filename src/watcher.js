@@ -251,7 +251,9 @@ export function setupWatcher(rootDir, wss, options = {}) {
     for (const watches of wss.clientWatches?.values() ?? []) {
       for (const rel of watches) {
         const abs = path.resolve(rootDir, rel);
-        if (addedForWindows.has(abs)) continue;
+        // Only files deeper than `depth`: re-adding a file chokidar already
+        // watches through its folder made Linux (inotify) drop its events.
+        if (addedForWindows.has(abs) || rel.split('/').length - 1 <= depth) continue;
         if (abs !== rootDir && !abs.startsWith(rootDir.endsWith(path.sep) ? rootDir : rootDir + path.sep)) continue;
         addedForWindows.add(abs);
         watcher.add(abs);
