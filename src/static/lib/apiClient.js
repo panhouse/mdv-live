@@ -34,6 +34,39 @@ function send(url, options) {
   return fetch(url, options);
 }
 
+// 0.6.41: between another folder's server taking the port and the socket
+// noticing (up to 3s), a write would land in that folder. Every write names
+// the server this window learned first (X-Mdv-Server); the server writes
+// nothing for another id and answers 409 SERVER_CHANGED (src/server.js).
+let serverId = null;
+let onServerChanged = null;
+
+/** The id /api/info gave when the page loaded (modules/websocket.js learnServer). */
+function setServerId(id) {
+  if (serverId === null && typeof id === 'string' && id) serverId = id;
+}
+
+/** Called once when a write is refused as SERVER_CHANGED (shows the notice). */
+function whenServerChanged(fn) {
+  onServerChanged = fn;
+}
+
+/** Headers for a write (also the upload's XHR). */
+function writeHeaders(headers = {}) {
+  return serverId ? { ...headers, 'X-Mdv-Server': serverId } : headers;
+}
+
+/** A 409 SERVER_CHANGED answer to a write: stop like the socket would. */
+function reportStatus(status, code) {
+  if (status === 409 && code === 'SERVER_CHANGED' && onServerChanged) onServerChanged();
+}
+
+async function sendWrite(url, options) {
+  const res = await send(url, { ...options, headers: writeHeaders(options.headers) });
+  if (res.status === 409) reportStatus(409, (await jsonOrEmpty(res.clone())).code);
+  return res;
+}
+
 async function jsonOrEmpty(res) {
   try { return await res.json(); } catch { return {}; }
 }
@@ -44,7 +77,7 @@ async function jsonOrEmpty(res) {
  * apiPost() helpers this client folds in.
  */
 async function requestJson(url, options) {
-  const response = await send(url, options);
+  const response = await sendWrite(url, options);
   const data = await response.json();
   if (data.error || data.detail) {
     throw new Error(data.error || data.detail);
@@ -62,7 +95,7 @@ async function getDeck(path) {
 async function saveMarpNote(path, slideIndex, note, ifMatch) {
   const url = '/api/marp/decks/' + encodeURIComponent(path)
     + '/slides/' + slideIndex + '/note';
-  const res = await send(url, {
+  const res = await sendWrite(url, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -89,7 +122,7 @@ function fetchFile(path) {
   return send('/api/file?path=' + encodeURIComponent(path));
 }
 function saveFile(path, content, signal) {
-  return send('/api/file', {
+  return sendWrite('/api/file', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ path, content }),
@@ -198,6 +231,10 @@ const api = {
 export {
   stopRequests,
   requestsStopped,
+  setServerId,
+  whenServerChanged,
+  writeHeaders,
+  reportStatus,
   getDeck,
   saveMarpNote,
   fetchTree,

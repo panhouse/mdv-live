@@ -14,6 +14,10 @@
  * 7. `mdv show <Marp deck> --heading … --popout` fails (USAGE) instead of
  *    answering shown:true over a pop-out with no slide style and only one
  *    slide of the section
+ * 3 (the window before 接続先が変わりました appears, up to 3s): a write that
+ *    names another server (X-Mdv-Server, the id the window learned first)
+ *    changes nothing and answers 409 SERVER_CHANGED — red before: the
+ *    save wrote A's text over B's file of the same name
  */
 
 import { after, before, describe, it } from 'node:test';
@@ -64,6 +68,42 @@ describe('6. an NFD file name follows its edits in a window that watches it as N
     assert.ok(updates.length, 'no file_update for the NFD file');
     assert.match(updates[0].content, /改訂版/);
     assert.strictEqual(updates[0].path, NAME.normalize('NFC'));
+  });
+});
+
+describe('3. a write that names another server changes nothing', () => {
+  let ctx;
+  before(async () => {
+    ctx = await startTestServer({ files: { 'doc.md': '# B社の極秘原稿\n' } });
+  });
+  after(async () => { await ctx.stop(); });
+
+  const headers = (id) => ({ 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin', 'X-Mdv-Server': id });
+  const read = () => fs.readFile(path.join(ctx.rootDir, 'doc.md'), 'utf-8');
+
+  it('save / delete / mkdir / move with another server id: 409, nothing on disk changes', async () => {
+    const other = 'another-folder-id';
+    const tries = [
+      fetch(`${ctx.baseUrl}/api/file`, { method: 'POST', headers: headers(other), body: JSON.stringify({ path: 'doc.md', content: '# A社の原稿\n' }) }),
+      fetch(`${ctx.baseUrl}/api/file?path=doc.md`, { method: 'DELETE', headers: headers(other) }),
+      fetch(`${ctx.baseUrl}/api/mkdir`, { method: 'POST', headers: headers(other), body: JSON.stringify({ path: 'newdir' }) }),
+      fetch(`${ctx.baseUrl}/api/move`, { method: 'POST', headers: headers(other), body: JSON.stringify({ source: 'doc.md', destination: 'moved.md' }) }),
+    ];
+    for (const res of await Promise.all(tries)) {
+      assert.strictEqual(res.status, 409);
+      assert.strictEqual((await res.json()).code, 'SERVER_CHANGED');
+    }
+    assert.strictEqual(await read(), '# B社の極秘原稿\n');
+    assert.deepStrictEqual((await fs.readdir(ctx.rootDir)).sort(), ['doc.md']);
+  });
+
+  it('the same server id (and no id: the CLI, an older window) still saves; reads ignore it', async () => {
+    const info = await (await fetch(`${ctx.baseUrl}/api/info`)).json();
+    const res = await fetch(`${ctx.baseUrl}/api/file`, { method: 'POST', headers: headers(info.serverId), body: JSON.stringify({ path: 'doc.md', content: '# B 直した\n' }) });
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(await read(), '# B 直した\n');
+    const read2 = await fetch(`${ctx.baseUrl}/api/file?path=doc.md`, { headers: { 'X-Mdv-Server': 'another-folder-id' } });
+    assert.strictEqual(read2.status, 200);
   });
 });
 

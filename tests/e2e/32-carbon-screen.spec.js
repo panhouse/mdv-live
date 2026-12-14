@@ -15,7 +15,9 @@ import { popoutUrl } from '../../src/static/lib/blockPopout.js';
 // 3. an ordinary window after 接続先が変わりました writes nothing (⌘E
 //    autosave), opens nothing from the sidebar, and its toolbar is not
 //    under the notice — red before: A's text overwrote B/doc.md, other.md
-//    came from B, the notice covered the toolbar
+//    came from B, the notice covered the toolbar. A save in the seconds
+//    before the notice is refused by the server (409, the window's server
+//    id) and brings the notice (tests/test-carbon-screen.js is its red test)
 // 5. a wide box diagram on the present window is not cut on the right:
 //    whole, or scrollable sideways — red before: wrapped as a tree, its frame
 //    rows (no text) cut at 46em with overflow hidden
@@ -143,6 +145,25 @@ test('3 ordinary window: after 接続先が変わりました nothing is written
   await item.click();
   await page.waitForTimeout(800);
   await expect(page.locator('body')).not.toContainText('B社');
+  await stop(b);
+});
+
+test('3 ordinary window: a save in the seconds before the notice writes nothing and brings the notice', async ({ page }) => {
+  const dirA = await fixture('mdv-e2e-carbon-3eA-', { 'doc.md': '# A社の原稿\n' });
+  const dirB = await fixture('mdv-e2e-carbon-3eB-', { 'doc.md': '# B社の極秘原稿\n' });
+  const port = await findFreePort();
+  const a = await serve(dirA, port);
+  await page.goto(`http://localhost:${port}/?path=doc.md`);
+  await expect(page.locator('#content h1')).toHaveText('A社の原稿');
+  await page.keyboard.press('ControlOrMeta+e');
+  await expect(page.locator('#editorTextarea')).toBeVisible();
+  await stop(a);
+  const b = await serve(dirB, port);
+  // at once — the socket tries again only after 3s
+  await page.locator('#editorTextarea').fill('# A社の原稿\n\n追記\n');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(page.locator('#serverChangedNotice')).toBeVisible({ timeout: 10_000 });
+  expect(await readFile(path.join(dirB, 'doc.md'), 'utf-8')).toBe('# B社の極秘原稿\n');
   await stop(b);
 });
 
