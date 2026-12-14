@@ -217,3 +217,12 @@ test('0.6.24: the toolbar button opens this page in its own window — the prese
   expect(extra).toBe(0);
   await win.close();
 });
+
+test('0.6.25: a narrow ordinary window never cuts the toolbar off on the right (buttons wrap)', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.goto(`${server.baseURL}/?path=${encodeURIComponent(FILE)}`);
+  await expect(page.locator('#content h1')).toHaveText(/企画/);
+  const over = await page.evaluate(() => { const t = document.querySelector('.toolbar'); return t.scrollWidth - t.clientWidth; });
+  expect(over).toBeLessThanOrEqual(0);
+  await expect(page.locator('#reviewModeToggle')).toBeInViewport();
+});

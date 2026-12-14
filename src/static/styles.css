@@ -314,6 +314,9 @@ body.sidebar-dragging .main {
     gap: 8px;
     background: var(--bg-secondary);
     min-height: 37px;
+    /* 0.6.25: a narrow window wraps the buttons to a second row instead of
+       cutting the right end (Review / search / Connected) off. */
+    flex-wrap: wrap;
 }
 
 .toolbar-btn {
