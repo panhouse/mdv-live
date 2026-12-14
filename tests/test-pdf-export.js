@@ -307,6 +307,26 @@ describe('PDF Export API', () => {
     }
   });
 
+  // Regression: 0.6.20 が md の front matter を丸ごと外してから
+  // md-to-pdf に渡すようにしたため、document_title が届かず、PDF の題名が
+  // `localhost:<port>/.mdv-pdf-tmp.….md#` になっていた（対外 PDF をブラウザ
+  // で開くとタブにそのまま出る）。
+  it('exportMarkdownPdf: document_title in the front matter becomes the PDF title', { timeout: PDF_TEST_TIMEOUT_MS }, async () => {
+    const { exportMarkdownPdf } = await import('../src/services/pdf.js');
+    const sourceDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-title-test-'));
+    try {
+      const mdPath = path.join(sourceDir, 'doc.md');
+      await fs.writeFile(mdPath, '---\ndocument_title: MDV Title Check\n---\n\n# Hi\n');
+      const outPath = path.join(sourceDir, 'out.pdf');
+      await exportMarkdownPdf(mdPath, outPath);
+      const pdf = (await fs.readFile(outPath)).toString('latin1');
+      assert.ok(pdf.includes('/Title (MDV Title Check)'), 'the PDF title must be the document_title');
+      assert.ok(!/\/Title \([^)]*mdv-pdf-tmp/.test(pdf), 'the temp file name must not be the title');
+    } finally {
+      await fs.rm(sourceDir, { recursive: true, force: true });
+    }
+  });
+
   // Regression: 0.5.15 codex round 3 [P2] — pid+Date.now() の temp 名が
   // 同一 ms 内 concurrent 呼出で衝突 → 別リクエストの input/output を上書き
   // する race。randomUUID 化されてればそれぞれ独立して動く

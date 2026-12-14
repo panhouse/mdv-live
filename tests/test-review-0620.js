@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { pickBlock } from '../src/static/lib/blockPopout.js';
-import { looksLikeYaml, pdfSource, readFrontMatter } from '../src/rendering/frontMatter.js';
+import { looksLikeYaml, pdfInput, pdfSettings, pdfSource, readFrontMatter } from '../src/rendering/frontMatter.js';
 import { renderMarkdown } from '../src/rendering/markdown.js';
 import { resolveAutoStyle } from '../src/styles/autoStyle.js';
 import { rememberStyle, resolveStyleOption } from '../src/styles/rememberStyle.js';
@@ -52,6 +52,21 @@ describe('review 0.6.20', () => {
     // real front matter is taken off (blank lines keep line numbers)
     const fm = pdfSource('---\ncss: a.css\n顧客: A社\n---\n# 本文\n');
     assert.ok(!fm.includes('A社') && fm.includes('# 本文'));
+  });
+
+  // 0.6.20 took the whole front matter off before md-to-pdf saw it,
+  // so document_title (the PDF's title) and page_media_type: print (a
+  // table's header row on every page) silently stopped working.
+  it('document_title / page_media_type of the md front matter reach md-to-pdf; nothing else does', () => {
+    const src = pdfInput('---\ncss: a.css\ndocument_title: 見積書｜A社\npage_media_type: print\nscript: evil.js\n---\n# 本文\n', '/x/fit.js');
+    const head = src.slice(0, src.indexOf('\n---\n') + 1);
+    assert.ok(head.includes('  - path: "/x/fit.js"\n'), head);
+    assert.ok(head.includes('document_title: "見積書｜A社"\n'), head);
+    assert.ok(head.includes('page_media_type: "print"\n'), head);
+    assert.ok(!src.includes('evil.js') && !src.includes('a.css'), src);
+    assert.ok(src.endsWith('# 本文\n'));
+    assert.deepStrictEqual(pdfSettings('---\npage_media_type: paper\n---\n# x\n'), {});
+    assert.deepStrictEqual(pdfSettings('# no front matter\n'), {});
   });
 
   it('#5 a new document at the same path naming its own css: wins over the remembered style', async () => {
