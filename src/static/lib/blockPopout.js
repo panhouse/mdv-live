@@ -9,18 +9,20 @@
  *
  *   section anchor  { kind: 'section', h }      h = heading path, e.g.
  *                   [[1, '長い資料'], [2, '第3回（12/14）話の筋']]
- *   block anchor    { kind: 'block', h, b, f, n }
+ *   block anchor    { kind: 'block', h, b, f, n, x }
  *                   h = path of the section the code block sits in ([] =
  *                   before the first heading), b = its index among that
  *                   section's code blocks, f = its first line, n = how many
- *                   code blocks that section had.
+ *                   code blocks that section had, x = its text last shown.
  *
  * resolveAnchor() finds the part again in fresh HTML:
  *   - the heading path must match exactly one heading (else missing /
  *     ambiguous — the pop-out then KEEPS its last view and says so);
- *   - a block: same block count in the section → same index (the block was
- *     edited in place); count changed → the one block whose first line is
- *     still `f`; otherwise missing. Never "some other block".
+ *   - a block (0.6.19): by CONTENT, not position — the section's block whose
+ *     lines are closest to the text last shown (`x`), if it is clearly the
+ *     closest (two blocks swapped → it follows its own text); a section
+ *     that had and has exactly one block keeps it through any edit;
+ *     otherwise missing. Never "some other block".
  *
  * Mermaid blocks are not code blocks here (they render as diagrams).
  * The same functions run on the main window's DOM and on DOMParser output.
@@ -41,6 +43,41 @@ export function isMermaidPre(pre) {
 
 function firstLine(pre) {
     return (pre.textContent || '').split('\n').find((l) => l.trim() !== '') || '';
+}
+
+/** Share of non-empty lines two texts have in common (Dice, 0..1). Pure. */
+export function lineSimilarity(a, b) {
+    const lines = (t) => String(t || '').split('\n').map((l) => l.trim()).filter(Boolean);
+    const la = lines(a);
+    const lb = lines(b);
+    if (!la.length || !lb.length) return 0;
+    const pool = new Map();
+    lb.forEach((l) => pool.set(l, (pool.get(l) || 0) + 1));
+    let common = 0;
+    for (const l of la) {
+        const c = pool.get(l);
+        if (c) { common++; pool.set(l, c - 1); }
+    }
+    return (2 * common) / (la.length + lb.length);
+}
+
+/** Thresholds for following a block by its content. */
+export const BLOCK_MATCH_MIN = 0.5;
+export const BLOCK_MATCH_MARGIN = 0.2;
+
+/**
+ * Pick the block in `candidates` ({text}) that is the anchor's block.
+ * @returns {number} index into candidates, or -1 when not sure
+ */
+export function pickBlock(candidates, anchor) {
+    const last = typeof anchor.x === 'string' ? anchor.x : (anchor.f || '');
+    const scored = candidates.map((c, i) => ({ i, s: lineSimilarity(last, c.text) })).sort((p, q) => q.s - p.s);
+    if (scored.length && scored[0].s >= BLOCK_MATCH_MIN
+        && (scored.length === 1 || scored[0].s - scored[1].s >= BLOCK_MATCH_MARGIN)) {
+        return scored[0].i;
+    }
+    if (candidates.length === 1 && anchor.n === 1) return 0;
+    return -1;
 }
 
 function samePath(a, b) {
@@ -69,7 +106,7 @@ export function outline(container) {
             stack.push([level, el.textContent.trim()]);
             headings.push({ el, level, text: el.textContent.trim(), path: stack.map((x) => [...x]) });
         } else if (!isMermaidPre(el) && !el.closest('pre:not(:scope)')) {
-            const block = { el, path: stack.map((x) => [...x]), index: sectionBlocks.length, firstLine: firstLine(el), count: 0 };
+            const block = { el, path: stack.map((x) => [...x]), index: sectionBlocks.length, firstLine: firstLine(el), text: el.textContent || '', count: 0 };
             sectionBlocks.push(block);
             blocks.push(block);
         }
@@ -83,7 +120,7 @@ export function sectionAnchor(heading) {
     return { kind: 'section', h: heading.path };
 }
 export function blockAnchor(block) {
-    return { kind: 'block', h: block.path, b: block.index, f: block.firstLine, n: block.count };
+    return { kind: 'block', h: block.path, b: block.index, f: block.firstLine, n: block.count, x: block.text };
 }
 
 /** Nodes of the section that starts at `heading` (up to the next heading of the same or a higher level). */
@@ -116,14 +153,9 @@ export function resolveAnchor(container, anchor) {
         return { status: 'missing', reason: 'bad anchor' };
     }
     const inSection = blocks.filter((b) => samePath(b.path, anchor.h));
-    let pick = null;
-    if (inSection.length === anchor.n && anchor.b < inSection.length) {
-        pick = inSection[anchor.b];
-    } else {
-        const same = inSection.filter((b) => b.firstLine === anchor.f);
-        if (same.length === 1) pick = same[0];
-    }
-    if (!pick) return { status: 'missing', reason: 'このコードブロックを特定できません（同じ節のブロックが増減し、1行目も変わりました）' };
+    const at = pickBlock(inSection, anchor);
+    const pick = at >= 0 ? inSection[at] : null;
+    if (!pick) return { status: 'missing', reason: 'このコードブロックを特定できません（中身が大きく変わったか、似たブロックが並んでいます）' };
     return { status: 'ok', nodes: [pick.el], anchor: blockAnchor(pick) };
 }
 

@@ -49,6 +49,7 @@
  */
 import { state } from './state.js';
 import { jumpToHeading } from './headingJump.js';
+import { PresentView } from './presentView.js';
 import { elements } from './dom.js';
 import { saveScrollPosition, restoreScrollPosition } from './utils.js';
 import { FileTreeManager } from './fileTree.js';
@@ -108,7 +109,9 @@ export const WebSocketManager = {
             // 0.6.18: announce as a main viewer window so `mdv show --open`
             // (POST /api/show) can reach it. The server sends a show to the
             // ONE most recently active viewer — see markActive().
-            state.ws.send(JSON.stringify({ type: 'hello', role: 'viewer' }));
+            // 0.6.19: only a present window (?view=present) takes shows — an
+            // ordinary window has the file list and other tabs on it.
+            state.ws.send(JSON.stringify({ type: 'hello', role: 'viewer', present: PresentView.on }));
             if (state.activeTabIndex >= 0) {
                 this.watchFile(state.tabs[state.activeTabIndex].path);
                 // 再接続時に最新データを取得
@@ -134,6 +137,9 @@ export const WebSocketManager = {
                 try {
                     await FileTreeManager.expandToPath(data.path);
                     await window.MDV.openFile(data.path);
+                    // 0.6.19: re-read it — a tab opened earlier may hold an
+                    // older version, and "shown" must mean the current one.
+                    await this._refreshCurrentTab();
                     const tab = state.tabs[state.activeTabIndex];
                     if (!tab || tab.path !== data.path) {
                         reply = { ok: false, code: 'SHOW_TIMEOUT', error: 'the file did not open' };

@@ -30,6 +30,7 @@ import { FileTreeManager } from './fileTree.js';
 import { WebSocketManager } from './websocket.js';
 import { ContentRenderer } from './contentRenderer.js';
 import { PresenterView } from './presenterView.js';
+import { PresentView } from './presentView.js';
 import { EditorManager } from './editor.js';
 import { MDVApi } from '../lib/apiClient.js';
 import { applyRenderedFile } from './renderedFile.js';
@@ -122,6 +123,9 @@ export const TabManager = {
             EditorManager.updateButton();
         }
 
+        // 0.6.19: the present window holds one document — a new `mdv show`
+        // replaces it, so no earlier file name stays in this page.
+        if (PresentView.on) state.tabs = state.tabs.slice(-1);
         state.activeTabIndex = state.tabs.length - 1;
         this.render();
         this.renderActive();

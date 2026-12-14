@@ -48,7 +48,7 @@
         [data-theme="dark"] .popout-warning { color: #f9e2af; background: #3a3320; border-color: #6b5b2a; }
         .popout-warning.on { display: block; }
         .popout-body { padding: 14px; }
-        .popout-body.markdown-body { max-width: none; }
+        .popout-body.markdown-body { max-width: none !important; margin: 0 !important; padding: 14px !important; }
         .popout-body > .pre-only { margin: 0; }
         .popout-body > :first-child { margin-top: 0; }
         /* Fit: shrink wide content (box-drawing trees) to the window width. */
@@ -78,6 +78,7 @@
         // pop-out (`hello`, role 'popout', key) so `mdv show --popout` reuses
         // this window instead of opening another.
         import { parsePopoutQuery, popoutKey, popoutUrl, resolveAnchor } from '/static/lib/blockPopout.js';
+        import { scopeCss } from '/static/lib/scopeCss.js';
         import { HLJS_THEMES, MERMAID_THEMES } from '/static/modules/constants.js';
 
         const query = parsePopoutQuery(location.search);
@@ -104,14 +105,17 @@
             const heading = anchor.h.length ? anchor.h[anchor.h.length - 1][1] : '（見出しの前）';
             return anchor.kind === 'section' ? heading : `${heading} のコードブロック ${anchor.b + 1}`;
         };
+        // 0.6.19: the file name only — the folder path (a customer's
+        // folder name) must not be on a shared screen.
         const setLabel = () => {
-            nameEl.textContent = `${path}  ·  ${label()}`;
+            nameEl.textContent = `${fileName}  ·  ${label()}`;
             document.title = `${label()} - ${fileName} - MDV`;
         };
         setLabel();
 
         // ---- fit to width -------------------------------------------------
-        let fit = localStorage.getItem('mdv-popout-fit') === '1';
+        // 0.6.19: on unless the person turned it off (a cut-off tree is unreadable)
+        let fit = localStorage.getItem('mdv-popout-fit') !== '0';
         function applyFit() {
             fitBtn.setAttribute('aria-pressed', String(fit));
             scaleBox.style.transform = '';
@@ -188,7 +192,28 @@
             body.dataset.rendered = String(seq);
         }
 
+        // 0.6.19: the document's own style (same rule as the main window
+        // and `mdv pdf`, GET /api/doc-style), scoped to this window's body.
+        async function loadDocStyle() {
+            try {
+                const res = await fetch('/api/doc-style?path=' + encodeURIComponent(path));
+                const data = await res.json();
+                const old = document.getElementById('doc-style-css');
+                const css = data.ok && data.cssText ? scopeCss(data.cssText) : '';
+                body.classList.toggle('pdf-style-preview', !!css);
+                if (!css) { if (old) old.remove(); return; }
+                if (old && old.textContent === css) return;
+                const style = document.createElement('style');
+                style.id = 'doc-style-css';
+                style.textContent = css;
+                if (old) old.replaceWith(style); else document.head.appendChild(style);
+            } catch (e) {
+                console.error('doc style error:', e);
+            }
+        }
+
         async function load() {
+            loadDocStyle();
             const res = await fetch('/api/file?path=' + encodeURIComponent(path));
             const data = await res.json();
             if (!res.ok || typeof data.content !== 'string') {
@@ -214,13 +239,18 @@
                     ws.send(JSON.stringify({ type: 'hello', role: 'popout', key, ...partStatus }));
                 });
             };
-            ws.onmessage = (event) => {
+            ws.onmessage = async (event) => {
                 let data;
                 try { data = JSON.parse(event.data); } catch { return; }
                 if (data.type === 'file_update' && data.path === path && typeof data.content === 'string') {
+                    loadDocStyle();
                     show(data.content);
                 } else if (data.type === 'popout_focus') {
                     window.focus();
+                    // 0.6.19: re-read before answering — the file may have been
+                    // deleted and written again (no update reached this window);
+                    // "shown" must mean the current text.
+                    await load();
                     const ok = partStatus.status === 'ok';
                     ws.send(JSON.stringify({
                         type: 'show_result', requestId: data.requestId, ok,

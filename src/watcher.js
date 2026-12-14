@@ -204,6 +204,18 @@ export function setupWatcher(rootDir, wss, options = {}) {
         : { path: relativePath, kind: 'added' },
       seq
     );
+ 
+    // 0.6.19: a file deleted and written again arrives as unlink+add, never
+    // 'change' — windows still watching it (a pop-out) must get the new text.
+    const watched = wss.clientWatches && [...wss.clientWatches.values()].some((w) => w.has(relativePath));
+    if (!watched) return;
+    try {
+      const relativeDir = path.dirname(relativePath);
+      const rendered = await renderFile(filePath, relativeDir === '.' ? '' : relativeDir);
+      wss.broadcastFileUpdate(relativePath, { type: 'file_update', path: relativePath, ...rendered, etag: makeEtag(rendered.raw) });
+    } catch (err) {
+      console.error(`Error rendering ${relativePath}:`, err);
+    }
   });
 
   // Deleted files leave the badge feed too, or the client's unread map

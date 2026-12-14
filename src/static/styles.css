@@ -414,8 +414,35 @@ body.present-mode #reviewModeToggle,
 body.present-mode #diffToggleBtn,
 body.present-mode #diffConfirmBtn,
 body.present-mode #searchBoxToggle,
-body.present-mode #shutdownBtn {
+body.present-mode #shutdownBtn,
+body.present-mode #sidebarToggle,
+body.present-mode .status {
     display: none !important;
+}
+/* 0.6.19: the document sits in the middle and uses the window's width (a
+   file's own style may narrow body — e.g. article.css 720px — the shared
+   screen overrides that). */
+body.present-mode .content { padding: 32px clamp(24px, 4vw, 64px); }
+body.present-mode .content .markdown-body,
+body.present-mode .content .markdown-body.pdf-style-preview {
+    max-width: min(100%, 1400px) !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+}
+/* Wide code blocks never wrap (a tree would break); modules/presentView.js
+   shrinks the font to the box, and only below the floor scrolls sideways
+   with a scrollbar that stays visible. */
+body.present-mode .markdown-body pre,
+body.present-mode .markdown-body pre code {
+    white-space: pre !important;
+    word-break: normal !important;
+    overflow-wrap: normal !important;
+}
+body.present-mode .markdown-body pre { overflow-x: auto !important; }
+body.present-mode .markdown-body pre.present-code-scroll::-webkit-scrollbar { height: 10px; }
+body.present-mode .markdown-body pre.present-code-scroll::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-hover);
+    border-radius: 5px;
 }
 
 .pdf-style-panel {
@@ -1820,6 +1847,13 @@ body.marp-fullscreen .marp-split {
 
 body.marp-fullscreen .marp-split-handle,
 body.marp-fullscreen .marp-notes-area {
+    display: none !important;
+}
+
+/* 0.6.19: the present window shows only the slide — no speaker notes */
+body.present-mode .marp-split { grid-template-rows: 1fr 0 0; }
+body.present-mode .marp-split-handle,
+body.present-mode .marp-notes-area {
     display: none !important;
 }
 

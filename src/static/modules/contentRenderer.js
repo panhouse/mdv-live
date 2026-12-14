@@ -20,7 +20,8 @@
 import { state } from './state.js';
 import { elements } from './dom.js';
 import { escapeHtml, getFileIcon } from './utils.js';
-import { getCurrentSlide, setCurrentSlide, getKeyHandler, setKeyHandler } from './marpState.js';
+import { getCurrentSlide, setCurrentSlide, getKeyHandler, setKeyHandler, setGoToSlide } from './marpState.js';
+import { PresentView } from './presentView.js';
 import { InlineNotesPanel } from './inlineNotes.js';
 import { MarpSplitHandle } from './marpSplit.js';
 import { MarpZoom } from './marpZoomGlue.js';
@@ -88,7 +89,9 @@ export const ContentRenderer = {
 
             const marpit = elements.content.querySelector('.marpit');
             const notesArea = document.getElementById('marpNotesArea');
-            if (marpit && notesArea) {
+            // 0.6.19: the present window (shown to the other side) never
+            // carries the speaker notes — not even in the DOM.
+            if (marpit && notesArea && !PresentView.on) {
                 const tab = state.tabs[state.activeTabIndex];
                 const notes = (tab && Array.isArray(tab.notes)) ? tab.notes : [];
                 const multiplicity = (tab && Array.isArray(tab.notesMultiplicity))
@@ -222,6 +225,10 @@ export const ContentRenderer = {
                     showSlide(getCurrentSlide() - 1);
                 }
             };
+
+            setGoToSlide((index) => {
+                if (index >= 0 && index < slides.length) showSlide(index);
+            });
 
             // Show initial slide
             showSlide(getCurrentSlide());

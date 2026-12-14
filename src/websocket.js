@@ -55,6 +55,9 @@ export function setupWebSocket(server) {
           watches.clear();
           watches.add(message.path);
         } else if (message.type === 'hello' && message.role === 'viewer') {
+          // 0.6.19: only present windows take shows (an ordinary window
+          // carries the file list and other files' tabs).
+          if (message.present !== true) return;
           viewers.set(ws, Date.now());
           wake();
         } else if (message.type === 'active' && viewers.has(ws)) {

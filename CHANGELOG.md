@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.19] - 2026-12-14
+
+### Changed — 見せる画面（`mdv show` が開く画面）を相手に見せる専用に
+
+- 文書を真ん中に置き、横幅をウィンドウに合わせて広く使う（スタイルの最大幅より画面を優先・最大 1400px）。
+- 横に長いコードブロック（罫線のツリー）は折り返さず、枠に合わせて字を縮めて全部見せる（10px より小さくなる時だけ横に動かせる）。
+- 「Connected」などの接続の表示・サイドバーの開閉ボタンを出さない。
+- ファイルの一覧は**読み込みもしない**（隠すだけだと開発者ツールで名前が見えた）。⌘B・⌘K の検索・別ファイルへのリンク・未読の印も閉じる。
+  変更の確認モードの表示（削除した行の取り消し線）と Marp の発表者ノートも出さない（ノートは DOM にも作らない）。1度に1つの文書だけ（前のファイル名を残さない）。
+- ブラウザに残った Style パネルの値は見せる画面では使わない（文書のスタイルを必ず当てる）。
+
+### Changed — `--style` は md を書き換えない
+
+- `mdv show/pdf --style X` で選んだスタイルは、案件フォルダの `.mdv/state.json`（ファイル→スタイル）に覚える。
+  0.6.18 の「前文に `css:` を書く」は廃止（AI が Read した後に md が変わると次の Edit が失敗し、git の差分も汚れた）。人が前文に書いた `css:` は読むだけ。
+- 決まり：`--style` で覚えた物 → 前文の `css:` → `mdv.config.json` → 既定。`--style` が `mdv.config.json` に勝つ（画面も同じ。設定の CSS を Style パネルに写すのをやめた）。
+- 当てる CSS は、実体のパスが案件（またはサーバーのフォルダ）かスタイルのフォルダの中の物だけ（リンクや `../..` で外の CSS を読まない）。
+
+### Added
+
+- `mdv show --popout --block [n]`：コードブロック1つを別ウィンドウに（`--heading` があればその節の n 番目、無ければファイルの n 番目。番号なし＝1）。
+  別ウィンドウは「幅に合わせる」が既定で入、文書のスタイルも当たる。上の帯にはファイル名だけ（フォルダ名を出さない）。
+- `mdv show` の JSON に `shown: true|false`。スタイルが決まらない・見つからない時の JSON（show も pdf も）に、選べる一覧 `styles`（name・label・for）。
+- `mdv pdf --json` は失敗の時も必ず `{ok:false, code, error}`（`NOT_FOUND`・`NOT_MARKDOWN`・`STYLE_NOT_FOUND`・`BAD_PDF_OPTIONS`・`PDF_FAILED`）。失敗した回は `fresh:false`。
+
+### Fixed
+
+- 名前と文字数が同じ別の CSS（A/report.css→B/report.css）に替えても前の CSS が残った → CSS の中身で比べる。
+- `mdv show --open` が普通の画面（一覧・タブあり）を使い回した → 見せる画面だけに送る（無ければ見せる画面を開く）。
+- 別ウィンドウのコードブロックが、同じ節のブロックの順が入れ替わると別のブロックに替わった → 中身の近さで追い、確かでなければ前の表示を残して知らせる。
+- Marp で `--heading` が2枚目以降を指しても1枚目のまま shown → そのスライドへ移る。
+- `mdv show` で出す時・別ウィンドウに返事する時は、ファイルを読み直してから shown（消して作り直したファイルも追従し、更新を配る）。
+- スタイルが読めない時に画面に絶対パスが出た → 「Style not found」だけ（詳しくは CLI の JSON）。
+- スタイル未選択で `styles/` がある時、普通の画面の PDF ボタンが `STYLE_UNDECIDED` で失敗した → 今までどおり印刷に回る。
+- 頭が `---` の普通の本文（水平線で挟んだ表）が前文と見なされて消えた → YAML の鍵として読める時だけ前文（`src/rendering/frontMatter.js`）。
+- `mdv pdf <.pdf> --style …` が入力の誤りより先にスタイルを覚えに行った → .md でなければ何も書かずに止まる。
+- CI は GitHub の実行機のまま（public の repo のため会社の実行機は使わない、を ci.yml に明記）。
+
 ## [0.6.18] - 2026-12-14
 
 ### Added — 部分を別ウィンドウに取り出す（コードブロック・見出しの節）

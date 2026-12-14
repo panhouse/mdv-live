@@ -11,9 +11,10 @@
 
 import MarkdownIt from 'markdown-it';
 
+import { blankFrontMatter } from './frontMatter.js';
+
 // Same options as the viewer's renderer (typographer changes quotes/dashes in text).
 const md = new MarkdownIt({ html: true, typographer: true, breaks: true, linkify: true });
-const FRONTMATTER = /^---\s*\n[\s\S]*?\n---\s*(\n|$)/;
 
 function inlineText(token) {
   return (token.children || [])
@@ -25,7 +26,7 @@ function inlineText(token) {
 
 /** @returns {{level: number, text: string, path: [number, string][]}[]} */
 export function extractHeadings(content) {
-  const src = String(content || '').replace(FRONTMATTER, (m) => '\n'.repeat(m.split('\n').length - 1));
+  const src = blankFrontMatter(content);
   const tokens = md.parse(src, {});
   const out = [];
   const stack = [];
@@ -38,5 +39,43 @@ export function extractHeadings(content) {
     stack.push([level, text]);
     out.push({ level, text, path: stack.map((x) => [...x]) });
   }
+  return out;
+}
+
+/**
+ * Code blocks of a markdown source with the section they sit in (0.6.19,
+ * `mdv show --popout --block`). Same shape as the browser's
+ * lib/blockPopout.js outline() blocks: path = heading path, index = place
+ * among that section's own code blocks, count = how many it has, text =
+ * the block's text. Mermaid fences are diagrams there, so skipped here too.
+ * @returns {{path: [number, string][], index: number, count: number, firstLine: string, text: string}[]}
+ */
+export function extractBlocks(content) {
+  const tokens = md.parse(blankFrontMatter(content), {});
+  const out = [];
+  const stack = [];
+  let section = [];
+  const flush = () => { section.forEach((b) => { b.count = section.length; }); section = []; };
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t.type === 'heading_open') {
+      flush();
+      const level = Number(t.tag.slice(1));
+      while (stack.length && stack[stack.length - 1][0] >= level) stack.pop();
+      stack.push([level, inlineText(tokens[i + 1])]);
+    } else if ((t.type === 'fence' || t.type === 'code_block') && !/^mermaid\b/.test((t.info || '').trim())) {
+      const text = t.content;
+      const block = {
+        path: stack.map((x) => [...x]),
+        index: section.length,
+        count: 0,
+        firstLine: text.split('\n').find((l) => l.trim() !== '') || '',
+        text,
+      };
+      section.push(block);
+      out.push(block);
+    }
+  }
+  flush();
   return out;
 }

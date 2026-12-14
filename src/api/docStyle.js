@@ -34,7 +34,7 @@ export function setupDocStyleRoutes(app) {
     } catch {
       return sendError(res, mkError('NOT_FOUND', 'File not found'));
     }
-    const picked = resolveAutoStyle(fullPath, content);
+    const picked = resolveAutoStyle(fullPath, content, { serverRoot: app.locals.rootDir });
     if (picked.error) return sendError(res, mkError('STYLE_NOT_FOUND', picked.error));
     if (picked.source === 'undecided') {
       return sendError(res, mkError('STYLE_UNDECIDED', 'no style is chosen for this file', { candidates: picked.candidates }));

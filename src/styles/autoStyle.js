@@ -6,12 +6,15 @@
  * you see is what the PDF gets. (--style / the Style panel come first in
  * their own paths.) First hit wins:
  *
- *   1. front matter   `css: <preset name | label | path relative to the .md | default>`
- *                     (source 'remembered': `mdv show/pdf --style` write it)
+ *   1. remembered     what `mdv show/pdf --style` chose for this file, kept in
+ *                     the project's .mdv/state.json (src/styles/rememberStyle.js;
+ *                     the .md itself is never written). source 'remembered'
+ *   2. front matter   `css: <preset name | label | path relative to the .md | default>`
+ *                     a person wrote (read only). source 'front-matter'
  *                     `pdf-options: <path relative to the .md>` (optional)
- *   2. mdv.config.json `css` / `pdfOptions`, nearest one walking up from
+ *   3. mdv.config.json `css` / `pdfOptions`, nearest one walking up from
  *                     the .md's folder, never above the project (below)
- *   3. nothing named  → source 'default' if the project has no styles/
+ *   4. nothing named  → source 'default' if the project has no styles/
  *                     CSS at all; source 'undecided' + `candidates` if it
  *                     does. A styles/ CSS is NEVER applied implicitly: a
  *                     project's styles/ is tuned for specific documents
@@ -19,8 +22,9 @@
  *                     minutes / logic trees. `mdv pdf` refuses 'undecided'
  *                     (non-zero + candidates) instead of printing unstyled.
  *
- * The project = the server root when called from the viewer (`stopAt`);
- * otherwise the folder directly under ~/projects that holds the file, else
+ * Any CSS used must really live (realpath) inside the project or a preset
+ * folder (0.6.19). The project = the server root when called from the
+ * viewer (`stopAt`) for the config/styles search; otherwise the folder directly under ~/projects that holds the file, else
  * the nearest git root, else just the file's folder. Nothing outside it is
  * ever picked (a stray ~/styles must not restyle every document).
  *
@@ -33,23 +37,23 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { findPreset, looksLikePresetName, pairedPdfOptions } from './presetDirs.js';
+import { readFrontMatter } from '../rendering/frontMatter.js';
+import { findPreset, looksLikePresetName, pairedPdfOptions, presetDirs } from './presetDirs.js';
+import { readRememberedStyle } from './rememberStyle.js';
 
-/** Minimal front matter reader: top `---` block, flat `key: value` lines. */
-export function readFrontMatter(content) {
-  const m = /^---\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|$)/.exec(content || '');
-  if (!m) return {};
-  const out = {};
-  for (const line of m[1].split(/\r?\n/)) {
-    const kv = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(line);
-    if (!kv) continue;
-    out[kv[1]] = kv[2].trim().replace(/^(['"])(.*)\1$/, '$2');
-  }
-  return out;
-}
+export { readFrontMatter };
 
 function isFile(p) {
   try { return fs.statSync(p).isFile(); } catch { return false; }
+}
+function realpath(p) {
+  try { return fs.realpathSync(p); } catch { return path.resolve(p); }
+}
+function insideAny(file, roots) {
+  return roots.some((root) => {
+    const rel = path.relative(root, file);
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  });
 }
 function isDir(p) {
   try { return fs.statSync(p).isDirectory(); } catch { return false; }
@@ -88,35 +92,50 @@ function ancestors(start, top) {
 /**
  * @param {string} mdPath - absolute path of the markdown file
  * @param {string} content - its text
- * @param {{home?: string, stopAt?: string, findPreset?: typeof findPreset}} [opts]
- * @returns {{css: string|null, pdfOptions: string|null, source: 'remembered'|'mdv.config.json'|'default'|'undecided', candidates?: string[], error?: string}}
+ * @param {{home?: string, stopAt?: string, serverRoot?: string, findPreset?: typeof findPreset}} [opts]
+ *   serverRoot = the viewer's root, also allowed to hold the CSS
+ * @returns {{css: string|null, pdfOptions: string|null, source: 'remembered'|'front-matter'|'mdv.config.json'|'default'|'undecided', candidates?: string[], error?: string}}
  */
 export function resolveAutoStyle(mdPath, content, opts = {}) {
   const home = opts.home || os.homedir();
   const find = opts.findPreset || findPreset;
   const mdDir = path.dirname(mdPath);
+  const project = projectRoot(mdDir, { home });
+  const allowed = [project, ...[opts.serverRoot, opts.stopAt].filter(Boolean).map((p) => path.resolve(p)), ...(opts.presetDirs || presetDirs({ home }))];
 
-  const fm = readFrontMatter(content);
-  if (fm.css === 'default') return { css: null, pdfOptions: null, source: 'remembered', name: 'default' };
-  if (fm.css) {
-    let css;
-    let pdfOptions;
-    let name;
-    if (looksLikePresetName(fm.css)) {
-      const preset = find(fm.css);
-      if (!preset) return { css: null, pdfOptions: null, source: 'remembered', error: `css preset not found: ${fm.css}` };
-      css = preset.css;
-      pdfOptions = preset.pdfOptions;
-      name = preset.name || fm.css;
-    } else {
-      css = path.resolve(mdDir, fm.css);
-      if (!isFile(css)) return { css: null, pdfOptions: null, source: 'remembered', error: `css file not found: ${css}` };
-      pdfOptions = pairedPdfOptions(path.dirname(css), path.basename(css, '.css'));
-      name = path.basename(css, '.css');
+  // A named style → {css, pdfOptions, name}; a path is taken relative to `base`.
+  const fromValue = (value, base, source) => {
+    if (value === 'default') return { css: null, pdfOptions: null, source, name: 'default' };
+    if (looksLikePresetName(value)) {
+      const preset = find(value);
+      if (!preset) return { css: null, pdfOptions: null, source, error: `css preset not found: ${value}` };
+      return guard({ css: preset.css, pdfOptions: preset.pdfOptions, source, name: preset.name || value }, value);
     }
+    const css = path.resolve(base, value);
+    if (!isFile(css)) return { css: null, pdfOptions: null, source, error: `css file not found: ${value}` };
+    return guard({ css, pdfOptions: pairedPdfOptions(path.dirname(css), path.basename(css, '.css')), source, name: path.basename(css, '.css') }, value);
+  };
+  // 0.6.19: only a CSS whose real path is inside the project or a preset
+  // folder is ever used (a symlink / `../..` must not pull in other files).
+  const guard = (picked, value) => {
+    if (!picked.css) return picked;
+    if (!picked.css.toLowerCase().endsWith('.css') || !insideAny(realpath(picked.css), allowed.map(realpath))) {
+      return { css: null, pdfOptions: null, source: picked.source, error: `css outside the project: ${value}` };
+    }
+    return picked;
+  };
+
+  // 1. what `mdv show/pdf --style` remembered (.mdv/state.json)
+  const remembered = readRememberedStyle(mdPath, { home });
+  if (remembered) return fromValue(remembered.value, remembered.root, 'remembered');
+
+  // 2. a `css:` a person wrote in the front matter (read, never written)
+  const fm = readFrontMatter(content);
+  if (fm.css) {
+    const picked = fromValue(fm.css, mdDir, 'front-matter');
     const fmPdf = fm['pdf-options'] || fm.pdfOptions;
-    if (fmPdf) pdfOptions = path.resolve(mdDir, fmPdf);
-    return { css, pdfOptions, source: 'remembered', name };
+    if (fmPdf && !picked.error) picked.pdfOptions = path.resolve(mdDir, fmPdf);
+    return picked;
   }
 
   const dirs = ancestors(mdDir, projectRoot(mdDir, { home, stopAt: opts.stopAt }));
@@ -131,12 +150,9 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
       return { css: null, pdfOptions: null, source: 'mdv.config.json', error: `not valid JSON: ${configPath}` };
     }
     if (parsed && typeof parsed.css === 'string') {
-      return {
-        css: path.resolve(dir, parsed.css),
-        pdfOptions: typeof parsed.pdfOptions === 'string' ? path.resolve(dir, parsed.pdfOptions) : null,
-        source: 'mdv.config.json',
-        name: path.basename(parsed.css, '.css')
-      };
+      const picked = fromValue(parsed.css, dir, 'mdv.config.json');
+      if (typeof parsed.pdfOptions === 'string' && !picked.error) picked.pdfOptions = path.resolve(dir, parsed.pdfOptions);
+      return picked;
     }
     break; // a config without css: stop here, don't keep climbing past it
   }

@@ -88,7 +88,7 @@ export function setupPdfRoutes(app) {
         // 0.6.18: the screen's print button with no Style-panel override —
         // the CSS the file asks for, same rule as `mdv pdf` and the screen
         // (src/styles/autoStyle.js, GET /api/doc-style).
-        const picked = resolveAutoStyle(fullPath, content);
+        const picked = resolveAutoStyle(fullPath, content, { serverRoot: app.locals.rootDir });
         if (picked.error) return sendError(res, mkError('STYLE_NOT_FOUND', picked.error));
         if (picked.source === 'undecided') {
           return sendError(res, mkError('STYLE_UNDECIDED', 'no style is chosen for this file', { candidates: picked.candidates }));
