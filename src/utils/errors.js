@@ -39,6 +39,13 @@ export const ERROR_STATUS = Object.freeze({
   PDF_TOOL_UNAVAILABLE: 503, // services/pdf.js throws err.code === this
   PDF_EXPORT_FAILED: 500, // generic PDF export failure
   SEARCH_QUERY_REQUIRED: 400, // GET /api/search: `q` missing/empty, or exceeds SEARCH_QUERY_MAX_LENGTH
+  // 0.6.18 `mdv show` (POST /api/show) and the screen's style (GET /api/doc-style)
+  NO_WINDOW: 409, // no main / pop-out window is connected to show it in
+  SHOW_TIMEOUT: 504, // a window got the request but did not answer
+  HEADING_NOT_FOUND: 404, // the window could not find the heading
+  PART_NOT_FOUND: 409, // the pop-out could not find its part (keeps its last view)
+  STYLE_NOT_FOUND: 404, // the CSS the file names does not exist
+  STYLE_UNDECIDED: 409, // no CSS named, but the project has styles/ to choose from
   // client-only codes (do not produce HTTP responses)
   NETWORK_ERROR: 0,
   DEGRADED: 0
@@ -50,6 +57,7 @@ export function mkError(code, message, opts = {}) {
   err.code = code;
   if (opts.cause) err.cause = opts.cause;
   if (opts.currentEtag) err.currentEtag = opts.currentEtag;
+  if (opts.candidates) err.candidates = opts.candidates;
   return err;
 }
 
@@ -67,5 +75,6 @@ export function sendError(res, err) {
     error: (err && err.message) || code
   };
   if (err && err.currentEtag) payload.currentEtag = err.currentEtag;
+  if (err && Array.isArray(err.candidates)) payload.candidates = err.candidates;
   return res.status(status).json(payload);
 }

@@ -390,6 +390,33 @@ body.sidebar-dragging .main {
 }
 
 .toolbar-spacer { flex: 1; }
+/* 0.6.18: with one file open (no tab bar) the spacer carries the file name */
+.toolbar-spacer {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-align: center;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+/* 0.6.18 present view (modules/presentView.js): only the document. A folded
+   sidebar is not rendered at all (its file names must not be on a shared
+   screen); unfolding it with the toggle shows it as usual. */
+body.present-mode .sidebar.collapsed,
+body.present-mode .resize-handle,
+body.present-mode #tabBar,
+body.present-mode #editToggle,
+body.present-mode #pdfStyleToggle,
+body.present-mode #pdfStylePanel,
+body.present-mode #reviewModeToggle,
+body.present-mode #diffToggleBtn,
+body.present-mode #diffConfirmBtn,
+body.present-mode #searchBoxToggle,
+body.present-mode #shutdownBtn {
+    display: none !important;
+}
 
 .pdf-style-panel {
     display: flex;
@@ -605,6 +632,53 @@ body.sidebar-dragging .main {
 }
 
 .code-view-container { max-width: 100%; }
+
+/* 0.6.18 block pop-out (modules/popoutButtons.js): the button lives in a
+   wrapper, not the <pre>, so it stays put while a wide block scrolls. */
+.pre-popout-wrap { position: relative; }
+.block-popout-btn {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    color: var(--text-muted);
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.12s;
+}
+.block-popout-btn svg { width: 15px; height: 15px; }
+.pre-popout-wrap:hover .block-popout-btn,
+.block-popout-btn:focus-visible { opacity: 1; }
+.block-popout-btn:hover { color: var(--text-primary); }
+.section-popout-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-left: 8px;
+    padding: 0;
+    vertical-align: middle;
+    color: var(--text-muted);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.12s;
+}
+.section-popout-btn svg { width: 14px; height: 14px; }
+.has-section-popout:hover .section-popout-btn,
+.section-popout-btn:focus-visible { opacity: 1; }
+.section-popout-btn:hover { color: var(--text-primary); border-color: var(--border); }
 
 .markdown-body table { margin-bottom: 16px; border-collapse: collapse; width: 100%; }
 .markdown-body table th, .markdown-body table td { padding: 8px 16px; border: 1px solid var(--border); }
@@ -1265,7 +1339,7 @@ li.diff-removed-inline { list-style: none; }
         padding: 0 !important;
     }
 
-    .sidebar, .resize-handle, .toolbar, .tab-bar, .pdf-style-panel {
+    .sidebar, .resize-handle, .toolbar, .tab-bar, .pdf-style-panel, .block-popout-btn, .section-popout-btn {
         display: none !important;
     }
 

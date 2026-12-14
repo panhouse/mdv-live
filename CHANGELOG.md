@@ -5,6 +5,62 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.18] - 2026-12-14
+
+### Added — 部分を別ウィンドウに取り出す（コードブロック・見出しの節）
+
+- md の各コードブロック（mermaid は除く）の右上と、各見出しの横に、マウスを乗せると出るボタン。
+  押すとそのブロック／その見出しから次の同じ深さの見出しまでの節を別ウィンドウ（`/static/popout.html`）で開き、
+  **元のファイルが変わると追従**する（自分で WebSocket の `watch` を張るので、本体のウィンドウを閉じても続く）。
+  同じ部分をもう一度開くと同じウィンドウが前に出る。「幅に合わせる」で横に長い罫線のツリーを縮めて全体を見られる。
+- 部分は「何番目か」でなく**見出しの道筋**（と節の中のブロック）で探し直す（`src/static/lib/blockPopout.js`）。
+  上に段落・前文・別のブロックを足しても同じ部分を出し続け、見失った時は別の部分を出さずに最後の表示を残して知らせる。
+
+### Added — `mdv show`：AI が1コマンドで画面に出す（出たことを確かめてから返す）
+
+- `mdv show <file> [--heading 見出し] [--style 名前] [--open | --popout] [--json]`。
+  - `--open` が無ければ画面は変えず URL だけ返す（`status:"ready"`）。`--open` で最後に使ったウィンドウ1つに出し（全部は切り替えない）、
+    `--popout` で見出しの節を別ウィンドウに出す（開いていれば同じウィンドウを使う）。**画面から「出した」の返事が来て初めて `status:"shown"`**、来なければ非ゼロ。
+  - 見出しは完全一致 → 含むものが1つなら採用 → 複数なら `HEADING_AMBIGUOUS`＋候補、無ければ `HEADING_NOT_FOUND`（どちらも画面に触る前に）。
+  - サーバーは案件のフォルダ（`~/projects/<番号>_*` → git の root → 親フォルダ）で起こすので、同じ案件の別のフォルダのファイルも同じサーバーで出る。
+    返事のできない古いサーバー（`/api/info` の `features` に `show-reply` が無い）は使わない。
+  - `--json` の時は、引数の誤りも含めて必ず JSON 1行だけを標準出力に出す。
+- `mdv show` が開く画面は**見せる画面**（`?view=present`）：ファイルの一覧（畳んだ状態）・タブの帯・編集やアップロード等のボタンを出さず、
+  文書とスタイルだけ。ほかのファイル名・フォルダ名が画面に出ない（画面共有で安全）。一覧はサイドバーのボタン1つで出せる。`mdv <フォルダ>` の画面は今までどおり。
+- サーバー側：`POST /api/show`（Origin ガード付き・`requestId` で画面の返事を待つ）、WebSocket の `active`／`show_result`／取り出しウィンドウの `hello`（何を出せているか付き）。
+
+### Added — スタイルは AI がコマンドで選ぶ：`mdv styles`・`--style` を覚える
+
+- `mdv styles [--json]`：選べるスタイルの一覧（名前・呼び名・何の文書向けか・場所）。呼び名と説明はスタイルのフォルダの `styles.json`。
+  `--style` は名前でも呼び名（「提案書」「契約書」「1枚」など）でも、CSS のパスでも、`default` でもよい。
+- `mdv show --style X`／`mdv pdf --style X` は、そのファイルの前文に `css: X` を書いて覚える（画面には出さない）。
+  画面・画面の PDF ボタン・次の `mdv pdf`（指定なし）が同じスタイルを使う。返す JSON に `style` と理由 `styleReason`（option／remembered／mdv.config.json／default）。
+- 決まりは1つ（`src/styles/autoStyle.js`）：指定 → 覚えていた物（前文）→ `mdv.config.json` → 既定。案件の `styles/` の CSS は勝手に当てず、
+  当てる物が決まらない時は `mdv pdf` が `STYLE_UNDECIDED`＋候補で止まる（黙って既定で出さない）。
+- 画面も同じ決まりで CSS を当てる（`GET /api/doc-style`）。Style パネルで指定した時はそれが勝つ。前文は画面に出さない。
+
+### Changed — 開いているファイルが1つの時はタブの帯を出さない
+
+- 1枚だけのタブは切り替え先が無く、本文の上を圧迫するだけだった。2つ目を開くと出る。1つの時に閉じるのは Cmd+W。
+  帯を出さない時は、ツールバーの空き（縦幅は増やさない）とウィンドウの題に今のファイル名を出す。
+- 同じファイルを同時に2回開こうとした時（ページの `?path=` と `mdv show` が重なった時）に、タブが2つできていたのを直した。
+
+### Added / Changed — `mdv convert` を AI エージェントが1コマンドで使える形に
+
+- 入力を第1引数で渡せる（`mdv convert doc.md`）。`--css` は `--style` の別名。
+- `--style <名前>` がプリセットフォルダ（`$MDV_STYLES_DIR` → `~/.mdv/styles`）の CSS を引き、
+  組になる `pdf-options-<名前>.json` を自動で当てる（`--pdf-options` の明示が勝つ）。
+- `--json`：標準出力に結果を1行の JSON で（`output`・使った `style`/`pdfOptions`・`bytes`・`pages`・`fresh`）。
+  `fresh:false` で「前回の PDF が残っているだけ」を見分けられる。
+- `--list-styles [--json]`：使えるプリセットの一覧。
+- **知らないオプションはエラーに**（`--css` などが黙って無視され、CSS の当たらない PDF ができていた）。
+  `--pdf-options` に JSON の文字列を渡した時のエラー文を「ファイルのパスを渡す」と言う形に。
+
+### Security — 待受を 127.0.0.1 に限定（2026-10-24 に main へ入っていた未公開の修正）
+
+- 読み取りの API（`/api/tree`・`/raw`）は Host を見ないため、同じ Wi-Fi の人が配信中のフォルダを一覧・取得できた。
+  `server.listen(port, BIND_HOST)`（`src/config/constants.js`）で localhost だけに。
+
 ## [0.6.17] - 2026-07-13
 
 ### Fixed — Reviewモードの変更ハイライトが数回の編集で消えていた（重大）

@@ -104,7 +104,9 @@ mdv -k 12345
 mdv -k -a
 
 # PDFに変換
-mdv convert -i report.md -o report.pdf
+mdv convert report.md                       # 出力は report.pdf
+mdv convert report.md --style report --json # プリセット名で・結果を1行のJSONで
+mdv convert --list-styles                   # 使えるプリセットの一覧
 
 # PDFに変換（CSSとPDF optionsを指定）
 mdv convert \
@@ -155,6 +157,42 @@ mdv convert \
 ```
 
 `src/styles/report.example.css` と `src/styles/report.pdf-options.example.json` はサンプルです。必要に応じて任意の CSS / JSON ファイルを指定してください。
+
+#### `mdv show` / `mdv pdf` / `mdv styles`（AI エージェント向けの入口, 0.6.18）
+
+```bash
+mdv styles --json                                              # 選べるスタイル（名前・呼び名・何向けか・場所）
+mdv show 04_提案/提案.md --style 提案書 --open --json            # 見せる画面に出す。スタイルはこのファイルに覚える
+mdv show 04_運営/ツリー.md --heading 第3回 --popout --json        # その見出しの節だけ別ウィンドウに（追従する）
+mdv pdf 04_提案/提案.md --json                                   # 覚えたスタイルで PDF
+```
+
+- `mdv show <file>`：`--open` が無ければ画面は変えず URL だけ返す（`status:"ready"`）。`--open` は最後に使ったウィンドウ1つに、
+  `--popout` は見出しの節を別ウィンドウに出し、**画面から返事が来て初めて** `status:"shown"`（来なければ非ゼロ）。
+  見出しが曖昧なら `HEADING_AMBIGUOUS`＋候補、無ければ `HEADING_NOT_FOUND`。`--json` は誤りも含めて必ず JSON 1行。
+  サーバーは案件のフォルダ（`~/projects/<番号>_*` → git の root → 親フォルダ）で起こす。止めたり立て直したりしない。
+- `mdv show` が開く画面は見せる画面（`?view=present`）：ファイルの一覧・タブの帯・編集のボタンを出さず、文書とスタイルだけ。
+- スタイル：`--style`（名前・呼び名・CSS のパス・`default`）→ そのファイルに覚えた物（前文の `css:`。画面には出さない）→ `mdv.config.json` → 既定。
+  画面・画面の PDF ボタン・`mdv pdf` は同じ決まり。案件の `styles/` の CSS は勝手に当てず、決まらない時は `mdv pdf` が `STYLE_UNDECIDED`＋候補で止まる。
+  呼び名と説明はスタイルのフォルダの `styles.json`（`{"report": {"label": "提案書", "aliases": [...], "for": "..."}}`）。
+- `$MDV_OPENER`：ブラウザの代わりに URL を渡すコマンド（試験・別のブラウザ用）。
+- `mdv show` / `mdv pdf` を引数なしで打ち、同名のフォルダがある時は、従来どおりそのフォルダを表示する。
+
+#### プリセット名・`--json`（スクリプト・AI エージェント向け, 0.6.18）
+
+- 入力は `-i` でも第1引数でもよい（`mdv convert doc.md`）。`--css` は `--style` の別名。
+- `--style <名前>` は **プリセットフォルダ**（`$MDV_STYLES_DIR` → `~/.mdv/styles` の順）の `<名前>.css` を使い、
+  同じフォルダの `pdf-options-<名前>.json`（無ければ末尾の `-xxx` を外した名前 → `pdf-options.json`）を自動で組み合わせる。
+  `--pdf-options` を明示すればそちらが勝つ。`/` を含む値や `.css` で終わる値は常にファイルパス。
+- `--json` は標準出力に1行だけ `{"ok","input","output","style","pdfOptions","bytes","pages","fresh"}` を出す（進行の表示は標準エラー）。
+  `fresh:false` は「この実行で PDF が書かれていない」＝前回の PDF が残っているだけ。
+- 知らないオプションはエラー（以前は黙って無視され、CSS の当たらない PDF ができていた）。
+- `mdv convert --list-styles [--json]` でプリセットと組になる pdf-options の一覧。
+
+```bash
+mdv convert doc.md --style onepager --json
+# {"ok":true,"output":"/…/doc.pdf","style":"/…/onepager.css","pdfOptions":"/…/pdf-options-onepager.json","pages":1,"fresh":true,…}
+```
 
 ### Web UI
 
@@ -373,6 +411,12 @@ Marp ファイルを開いた状態で **`P` キー** を押すと、別ウィ�
 - **View 切替 / タブ切替 / 別ファイル open** 時に **flush + await** — 保存完了するまで遷移しません
 - **保存失敗時** (ネットワーク断など) はエディタを閉じず Edit モードに留まります。`Error: ...` が表示されたらリトライしてください
 - **Discard-on-close** (✕ で未保存タブを閉じる): 確認ダイアログが出ます。サーバーが既にリクエストを受信した直後の race window では、その時点までの内容がファイルに残る可能性があります（ダイアログに注記あり）
+
+## 別ウィンドウに取り出す（0.6.18）
+
+コードブロック（罫線の図など）や見出しにマウスを乗せると右上／見出しの横に小さなボタンが出ます。
+押すと、そのブロックだけ／その見出しの節（次の同じ深さの見出しまで）だけを別ウィンドウで開き、元のファイルが変わると追従します。
+開いているファイルが1つの時は、上のタブの帯を出しません（2つ目を開くと出ます）。
 
 ## Keyboard Shortcuts
 

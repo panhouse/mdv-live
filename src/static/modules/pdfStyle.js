@@ -74,6 +74,65 @@ export const PdfStyleManager = {
     // md-to-pdf を使う。CSS のみ (or 何もなし) の場合は印刷ダイアログ経由
     // で OS のページ設定を活かしつつ、preview に当たっている CSS が
     // そのまま print engine に渡って styled PDF が出る。
+    // ---- 0.6.18: the file's own style (GET /api/doc-style) -------------
+    // Same rule as `mdv pdf` (src/styles/autoStyle.js): the style an agent
+    // chose with `mdv show/pdf --style` (remembered in front matter), else
+    // mdv.config.json, else built-in. The Style panel, when set, wins.
+    docStyleId: 'doc-style-css',
+    docStyle: null, // {source, name} of the active file, or null
+
+    hasPanelStyle() {
+        return !!normalizeUserPath(state.pdfStylePath);
+    },
+
+    async syncDocStyle(tab) {
+        const old = document.getElementById(this.docStyleId);
+        if (!tab || tab.fileType !== 'markdown' || tab.isMarp || this.hasPanelStyle()) {
+            if (old) old.remove();
+            this.docStyle = null;
+            return;
+        }
+        let data;
+        try {
+            const res = await fetch('/api/doc-style?path=' + encodeURIComponent(tab.path));
+            data = await res.json();
+        } catch (e) {
+            console.error('doc style error:', e);
+            return;
+        }
+        if (state.tabs[state.activeTabIndex] !== tab) return; // switched meanwhile
+        const current = document.getElementById(this.docStyleId);
+        if (!data.ok) {
+            if (current) current.remove();
+            this.docStyle = { source: data.code === 'STYLE_UNDECIDED' ? 'undecided' : 'error', name: null };
+            if (data.code === 'STYLE_NOT_FOUND') {
+                elements.statusText.textContent = `Style failed: ${(data.error || '').slice(0, 100)}`;
+                setTimeout(() => { elements.statusText.textContent = 'Connected'; }, 4500);
+            }
+            return;
+        }
+        this.docStyle = { source: data.source, name: data.name };
+        if (!data.cssText) {
+            if (current) current.remove();
+            return;
+        }
+        const key = `${data.name}\u0000${data.cssText.length}`;
+        if (current && current.dataset.key === key) return; // unchanged: no flicker
+        const style = document.createElement('style');
+        style.id = this.docStyleId;
+        style.dataset.key = key;
+        style.dataset.name = data.name || '';
+        style.textContent = this.scopeCss(data.cssText);
+        if (current) current.replaceWith(style);
+        else document.head.appendChild(style);
+    },
+
+    /** The print button should ask the server for the file's own style. */
+    shouldUseDocStylePdf() {
+        return !this.hasPanelStyle() && !!this.docStyle
+            && this.docStyle.source !== 'default' && this.docStyle.name !== 'default';
+    },
+
     shouldUseServerPdf() {
         return !!normalizeUserPath(state.pdfOptionsPath);
     },

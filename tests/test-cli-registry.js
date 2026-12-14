@@ -55,10 +55,10 @@ describe('cli/registry: parseCommandArgs (UsageError paths)', () => {
   });
 
   it('throws UsageError (not a raw parseArgs error) when args are invalid for the command', () => {
-    // commands.convert has allowPositionals: false — a stray positional is
-    // a genuine parseArgs failure even with strict:false.
+    // 0.6.18: commands.convert is strict — an unknown option (e.g. a
+    // guessed flag) is a parse failure instead of being dropped silently.
     assert.throws(
-      () => parseCommandArgs(commands.convert, ['stray-positional']),
+      () => parseCommandArgs(commands.convert, ['doc.md', '--bogus', 'x.css']),
       (err) => {
         assert.ok(err instanceof UsageError);
         assert.match(err.message, /Error parsing arguments:/);

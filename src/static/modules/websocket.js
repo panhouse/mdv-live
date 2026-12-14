@@ -48,6 +48,7 @@
  * branch.
  */
 import { state } from './state.js';
+import { jumpToHeading } from './headingJump.js';
 import { elements } from './dom.js';
 import { saveScrollPosition, restoreScrollPosition } from './utils.js';
 import { FileTreeManager } from './fileTree.js';
@@ -91,6 +92,12 @@ export const WebSocketManager = {
         this._unreadBadgesManager = manager;
     },
 
+    // 0.6.18: this window was just focused / made visible — it becomes the
+    // window `mdv show --open` uses (called from app.js's focus handlers).
+    markActive() {
+        this.send({ type: 'active' });
+    },
+
     connect() {
         const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
         state.ws = new WebSocket(`${protocol}//${location.host}/ws`);
@@ -98,6 +105,10 @@ export const WebSocketManager = {
         state.ws.onopen = async () => {
             elements.statusDot.classList.remove('disconnected');
             elements.statusText.textContent = 'Connected';
+            // 0.6.18: announce as a main viewer window so `mdv show --open`
+            // (POST /api/show) can reach it. The server sends a show to the
+            // ONE most recently active viewer — see markActive().
+            state.ws.send(JSON.stringify({ type: 'hello', role: 'viewer' }));
             if (state.activeTabIndex >= 0) {
                 this.watchFile(state.tabs[state.activeTabIndex].path);
                 // 再接続時に最新データを取得
@@ -114,6 +125,27 @@ export const WebSocketManager = {
                 // emit hundreds of tree_update frames. Schedule a single
                 // refresh instead of refreshing once per frame.
                 FileTreeManager.scheduleRefresh();
+            } else if (data.type === 'show' && typeof data.path === 'string') {
+                // `mdv show <file> [--heading] --open` (src/api/show.js):
+                // open the file as a tab in THIS window, scroll to the
+                // heading, and say whether it worked — the CLI reports
+                // "shown" only on this answer.
+                let reply;
+                try {
+                    await FileTreeManager.expandToPath(data.path);
+                    await window.MDV.openFile(data.path);
+                    const tab = state.tabs[state.activeTabIndex];
+                    if (!tab || tab.path !== data.path) {
+                        reply = { ok: false, code: 'SHOW_TIMEOUT', error: 'the file did not open' };
+                    } else if (data.heading && !(await jumpToHeading(data.heading))) {
+                        reply = { ok: false, code: 'HEADING_NOT_FOUND', error: `heading not on screen: ${data.heading}` };
+                    } else {
+                        reply = { ok: true };
+                    }
+                } catch (e) {
+                    reply = { ok: false, code: 'SHOW_TIMEOUT', error: String(e && e.message || e) };
+                }
+                this.send({ type: 'show_result', requestId: data.requestId, ...reply });
             } else if (data.type === 'files_changed') {
                 // Broadcast to every client (no watch/active-tab gate,
                 // unlike file_update above) — see this module's docstring.
@@ -130,6 +162,12 @@ export const WebSocketManager = {
         };
 
         state.ws.onerror = () => state.ws.close();
+    },
+
+    send(message) {
+        if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+            state.ws.send(JSON.stringify(message));
+        }
     },
 
     watchFile(path) {

@@ -26,6 +26,7 @@ import { MarpSplitHandle } from './marpSplit.js';
 import { MarpZoom } from './marpZoomGlue.js';
 import { PresenterView } from './presenterView.js';
 import { MarpDiffIndicator } from './marpDiffIndicator.js';
+import { PopoutButtons } from './popoutButtons.js';
 
 export const ContentRenderer = {
         render(htmlContent, fileType) {
@@ -41,6 +42,11 @@ export const ContentRenderer = {
             });
 
             if (fileType === 'markdown') {
+                // Before renderMermaid(): the block numbering must count
+                // the server HTML's <pre>s, mermaid ones included
+                // (lib/blockPopout.js).
+                const tab = state.tabs[state.activeTabIndex];
+                PopoutButtons.attach(elements.content.querySelector('.markdown-body'), tab && tab.path);
                 this.renderMermaid();
             }
         },

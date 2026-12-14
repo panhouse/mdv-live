@@ -237,11 +237,15 @@ function injectSourceLineRule(state) {
 md.core.ruler.push('mdv_source_line', injectSourceLineRule);
 
 /**
- * Convert YAML frontmatter to code block for display
+ * Hide YAML frontmatter from the rendered document (0.6.18).
+ *
+ * It used to be shown as a ```yaml code block at the top of the page. Front
+ * matter is settings (css:, document_title:, ...), not content: shown as a
+ * block it landed in browser prints / screen PDFs, and it shifted every
+ * code block below it. It is replaced by the same number of blank lines,
+ * so every later line keeps its raw line number (mapLine is the identity).
  * @param {string} content - Markdown content
- * @returns {{ content: string, mapLine: (line: number) => number }} Content
- *   with frontmatter converted, plus a line-mapper back to `content`'s own
- *   line numbers (identity if nothing was converted).
+ * @returns {{ content: string, mapLine: (line: number) => number }}
  */
 function convertFrontmatter(content) {
   const identity = { content, mapLine: (line) => line };
@@ -254,14 +258,8 @@ function convertFrontmatter(content) {
       return identity;
     }
     const rest = content.slice(match[0].length);
-    const header = `\`\`\`yaml\n${frontmatter}\n\`\`\`\n`;
-    const mapLine = buildReverseLineMapper([{
-      oldStart: 1,
-      oldSpan: lineSpanOf(match[0]),
-      newStart: 1,
-      newSpan: lineSpanOf(header)
-    }]);
-    return { content: header + rest, mapLine };
+    const blank = '\n'.repeat(match[0].split('\n').length - 1);
+    return { content: blank + rest, mapLine: (line) => line };
   }
 
   return identity;

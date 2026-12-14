@@ -23,12 +23,16 @@ test('tabs: opening two files creates two tabs; switching and closing behave cor
 
   await page.locator('.tree-item[data-path="tab-one.md"] [data-action="open"]').click();
   await expect(page.locator('#content h1')).toHaveText('One');
+  // 0.6.18: a single open file shows no tab bar (it only ate vertical space).
+  const tabBar = page.locator('#tabBar');
+  await expect(tabBar).toBeHidden();
 
   await page.locator('.tree-item[data-path="tab-two.md"] [data-action="open"]').click();
   await expect(page.locator('#content h1')).toHaveText('Two');
 
   const tabs = page.locator('#tabBar .tab');
   await expect(tabs).toHaveCount(2);
+  await expect(tabBar).toBeVisible();
 
   const tabOne = tabs.filter({ hasText: 'tab-one.md' });
   const tabTwo = tabs.filter({ hasText: 'tab-two.md' });
@@ -47,4 +51,10 @@ test('tabs: opening two files creates two tabs; switching and closing behave cor
   await expect(tabs.first()).toHaveClass(/active/);
   await expect(tabs.first()).toContainText('tab-two.md');
   await expect(page.locator('#content h1')).toHaveText('Two');
+  // Back to one file -> the bar hides again, and the content moves up into
+  // the space it used to take.
+  await expect(tabBar).toBeHidden();
+  const contentTop = await page.locator('#content').evaluate((el) => el.getBoundingClientRect().top);
+  const toolbarBottom = await page.locator('.toolbar').evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(contentTop - toolbarBottom).toBeLessThan(2);
 });

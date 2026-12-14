@@ -35,7 +35,20 @@ import { MDVApi } from '../lib/apiClient.js';
 import { applyRenderedFile } from './renderedFile.js';
 
 export const TabManager = {
-    async open(path) {
+    // 0.6.18: two opens of the same not-yet-open path at once (the page's
+    // own ?path= and a `mdv show` message arriving during load) used to
+    // both fetch and push — two tabs of one file. Share the first one.
+    _opening: new Map(),
+
+    open(path) {
+        const pending = this._opening.get(path);
+        if (pending) return pending;
+        const run = this._open(path).finally(() => this._opening.delete(path));
+        this._opening.set(path, run);
+        return run;
+    },
+
+    async _open(path) {
         const existingIndex = state.tabs.findIndex(t => t.path === path);
         if (existingIndex >= 0) {
             await this.switch(existingIndex);
@@ -252,8 +265,19 @@ export const TabManager = {
                 </span>
             </button>
         `).join('');
-        // タブがない時はタブバーを非表示
-        elements.tabBar.style.display = state.tabs.length === 0 ? 'none' : 'flex';
+        // 開いているファイルが1つ以下の時はタブバーを出さない（1枚だけの
+        // タブは切り替え先が無く、本文の上を圧迫するだけ・0.6.18 岡本）。
+        // 2つ目を開いた瞬間に出る。1枚の時の閉じる操作は Cmd+W で残る。
+        elements.tabBar.style.display = state.tabs.length <= 1 ? 'none' : 'flex';
+        // 0.6.18: without the tab bar the file name would be nowhere on
+        // screen — put it in the toolbar's empty middle (no extra height)
+        // and in the window title.
+        const active = state.tabs[state.activeTabIndex];
+        if (elements.toolbarSpacer) {
+            elements.toolbarSpacer.textContent = state.tabs.length === 1 && active ? active.name : '';
+            elements.toolbarSpacer.title = state.tabs.length === 1 && active ? active.path : '';
+        }
+        document.title = active ? `${active.name} - MDV` : 'MDV - Markdown Viewer';
     },
 
     renderActive() {

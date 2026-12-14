@@ -49,12 +49,17 @@ export function updateTabPaths(oldPath, newPath) {
 // URL State Management
 // ============================================================
 
+// 0.6.18: the present view (modules/presentView.js) must survive a reload.
+function keptQuery() {
+    return document.body.classList.contains('present-mode') ? '?view=present' : '';
+}
+
 export function updateUrlPath(path) {
     if (path) {
         // パスベースURL: /README.md, /04_提案/10億円戦略.md
         const encoded = path.split('/').map(s => encodeURIComponent(s)).join('/');
-        history.replaceState(null, '', '/' + encoded);
+        history.replaceState(null, '', '/' + encoded + keptQuery());
     } else {
-        history.replaceState(null, '', '/');
+        history.replaceState(null, '', '/' + keptQuery());
     }
 }

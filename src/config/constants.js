@@ -183,3 +183,9 @@ export const JOURNAL_MAX_VERSIONS_PER_FILE = 32;
  * than one or two requests overlapping per path).
  */
 export const JOURNAL_PIN_HISTORY_SIZE = 3;
+
+// 0.6.18 `mdv show`: how long the server waits for a window to answer a
+// show request ("shown" only after the page says so), and the longest
+// wait a caller may ask for while a freshly opened window connects.
+export const SHOW_REPLY_TIMEOUT_MS = 5000;
+export const SHOW_MAX_WAIT_MS = 30000;
