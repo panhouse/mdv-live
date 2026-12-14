@@ -56,10 +56,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **知らないオプションはエラーに**（`--css` などが黙って無視され、CSS の当たらない PDF ができていた）。
   `--pdf-options` に JSON の文字列を渡した時のエラー文を「ファイルのパスを渡す」と言う形に。
 
-### Chore
-
-- `npm audit fix`（壊れない範囲だけ。28 件 → 15 件。残りは `--force`＝marp-cli 等の大きな版替えが要る）と、それで上がった mermaid 11.17.2 へ vendor を同期。
-
 ### Security — 待受を 127.0.0.1 に限定（2026-10-24 に main へ入っていた未公開の修正）
 
 - 読み取りの API（`/api/tree`・`/raw`）は Host を見ないため、同じ Wi-Fi の人が配信中のフォルダを一覧・取得できた。
