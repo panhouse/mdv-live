@@ -24,7 +24,8 @@ import { DEFAULT_DEPTH, DEFAULT_PORT } from '../config/constants.js';
 import { getVersion } from '../utils/version.js';
 import { existsSync } from 'node:fs';
 
-import { CONVERT_OPTIONS, runConvert, runListStyles, runPdf, showConvertHelp, showPdfHelp } from './convert.js';
+import { CONVERT_OPTIONS, runConvert, runPdf, showConvertHelp, showPdfHelp } from './convert.js';
+import { STYLE_OPTIONS, STYLES_OPTIONS, runStyle, runStyles, showStyleHelp, showStylesHelp } from './style.js';
 import { SHOW_OPTIONS, prepareShowArgv, runShow, showShowHelp } from './show.js';
 import { loadConfig } from './config.js';
 import { UsageError } from './errors.js';
@@ -60,6 +61,9 @@ For scripts / AI agents (one line out, --json for a JSON line):
                                                      Show the file (see mdv show -h)
        mdv pdf <file> [--style <name>] [-o out.pdf] [--json]   PDF with the file's style
        mdv styles [--json]                           The styles --style accepts
+       mdv style <file.md|folder> [<style>|--unset] [--json]
+                                                     The style it gets and why / choose it (see mdv style -h)
+       mdv styles new <name> --from <style> [--json] Copy a style to edit (see mdv styles -h)
 
 Arguments:
   path                Directory or file path to view (default: current directory)
@@ -87,6 +91,9 @@ Examples:
   mdv /path/to/dir             Start viewer in specified directory
   mdv README.md                Open specific file
   mdv convert s.md --style report --json   Markdown to PDF with a preset, JSON result
+  mdv style 提案.md --json                 The style the file gets and why
+  mdv style 提案.md 提案書 --json          Choose its style (screen and PDF)
+  mdv style 02_議事録 minutes --json       Default style for every .md in the folder
   mdv -p 3000                  Start on port 3000
   mdv -l                       List running servers
   mdv -k -a                    Stop all servers
@@ -207,21 +214,6 @@ async function runViewer({ values, positionals }) {
   return undefined;
 }
 
-const STYLES_OPTIONS = {
-  json: { type: 'boolean', default: false },
-  help: { type: 'boolean', short: 'h', default: false },
-};
-
-function showStylesHelp() {
-  console.log(`
-MDV styles - The styles \`mdv show/pdf --style\` accept
-
-Usage: mdv styles [--json]
-  --json  {ok,dirs,styles:[{name,label,aliases,for,css,pdfOptions}]}
-  --style takes the name or the label (e.g. 提案書).
-`);
-}
-
 /** Subcommand table. Adding a subcommand = adding an entry here. */
 export const commands = {
   convert: {
@@ -245,11 +237,21 @@ export const commands = {
   },
   styles: {
     options: STYLES_OPTIONS,
-    allowPositionals: false,
+    // 0.6.28: `mdv styles new <name> --from <style>`
+    allowPositionals: true,
     strict: true,
     // not shadowable: projects often have a styles/ folder; view it with `mdv ./styles`
     help: showStylesHelp,
-    run: ({ values }) => (values.help ? (showStylesHelp(), 0) : runListStyles(values.json)),
+    run: runStyles,
+  },
+  // 0.6.28: which style a file / folder gets, and choosing it (src/cli/style.js)
+  style: {
+    options: STYLE_OPTIONS,
+    allowPositionals: true,
+    strict: true,
+    shadowable: true,
+    help: showStyleHelp,
+    run: runStyle,
   },
   pdf: {
     options: CONVERT_OPTIONS,
@@ -292,10 +294,10 @@ export function parseCommandArgs(command, argv) {
 
 /**
  * Resolve argv[0] to a command + the remaining argv for that command.
- * `convert`, `show`, `styles` and `pdf` are the recognized subcommand names; anything
+ * `convert`, `show`, `styles`, `style` and `pdf` are the recognized subcommand names; anything
  * else (flags, a bare path) falls through to the default viewer command
  * with the full argv. A directory named "convert" is still taken as the
- * subcommand (pre-existing behavior); `show`/`pdf` are `shadowable` — with
+ * subcommand (pre-existing behavior); `show`/`pdf`/`style` are `shadowable` — with
  * no further args and an existing path of that name, they view the path.
  *
  * @param {string[]} argv

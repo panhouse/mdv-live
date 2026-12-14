@@ -16,9 +16,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { isMarp } from '../rendering/markdown.js';
 import { atomicWrite } from '../utils/atomicWrite.js';
 import { withLock } from '../concurrency/pathLock.js';
-import { projectRoot } from './autoStyle.js';
+import { projectRoot, resolveAutoStyle } from './autoStyle.js';
 import { findPreset, looksLikePresetName, pairedPdfOptions, presetDirs } from './presetDirs.js';
 
 const toPosix = (p) => p.split(path.sep).join('/');
@@ -30,21 +31,27 @@ export function memoryLocation(mdPath, opts = {}) {
   return { root, file: path.join(root, '.mdv', 'state.json'), key: toPosix(path.relative(root, mdPath)).normalize('NFC') };
 }
 
-/** Thrown when .mdv/state.json exists but is not a JSON object (code STATE_INVALID). */
+/** Thrown when .mdv/state.json exists but is not a JSON object, cannot be read, or is reached through a link (code STATE_INVALID). */
 export class StateFileError extends Error {
-  constructor(file) {
-    super(`not valid JSON (fix or remove it; nothing was written): ${file}`);
+  constructor(file, why = 'not valid JSON') {
+    super(`${why} (fix or remove it; nothing was written): ${file}`);
     this.code = 'STATE_INVALID';
   }
 }
 
+const isLink = (p) => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
+
 /** The state file's object; {} if there is none. 0.6.20: a broken one throws — never read as empty and overwritten. */
 function readState(file) {
+  // 0.6.28: a .mdv (or state.json) that is a link may be another project's
+  // — never read or written through it. An unreadable file is not "empty".
+  if (isLink(path.dirname(file)) || isLink(file)) throw new StateFileError(file, 'a symbolic link');
   let text;
   try {
     text = fs.readFileSync(file, 'utf-8');
-  } catch {
-    return {};
+  } catch (err) {
+    if (err.code === 'ENOENT') return {};
+    throw new StateFileError(file, 'cannot read');
   }
   let parsed;
   try { parsed = JSON.parse(text); } catch { throw new StateFileError(file); }
@@ -107,4 +114,40 @@ export async function rememberStyle(mdPath, chosen, opts = {}) {
     await fs.promises.mkdir(path.dirname(file), { recursive: true });
     await atomicWrite(file, JSON.stringify({ ...state, styles }, null, 2) + '\n');
   });
+}
+
+/**
+ * Forget the remembered style of `mdPath` (`mdv style <file> --unset`, 0.6.28).
+ * @returns {Promise<boolean>} true if there was one. No state file → nothing is created.
+ */
+export async function forgetStyle(mdPath, opts = {}) {
+  const { file, key } = memoryLocation(mdPath, opts);
+  return withLock(file, async () => {
+    const state = readState(file);
+    const styles = state.styles && typeof state.styles === 'object' ? state.styles : null;
+    if (!styles || !Object.hasOwn(styles, key)) return false;
+    delete styles[key];
+    await atomicWrite(file, JSON.stringify({ ...state, styles }, null, 2) + '\n');
+    return true;
+  });
+}
+
+/**
+ * Remember `chosen` for `mdPath`, then answer what really applies — by the
+ * ONE rule the screen and `mdv pdf` use (src/styles/autoStyle.js: front
+ * matter css: > remembered > mdv.config.json > default). 0.6.28: `mdv show
+ * --style`, `mdv pdf --style` and `mdv style` all go through here, so none
+ * of them prints or reports the chosen style while a front matter css:
+ * still wins on screen (effective:false, source 'front-matter').
+ * @param {string} mdPath
+ * @param {string} content - the file's text
+ * @param {{ok: true, name: string, css: string|null, preset: boolean}} chosen - from resolveStyleOption
+ * @param {object} [opts] - resolveAutoStyle options (home, findPreset, serverRoot ...)
+ * @returns {Promise<{picked: ReturnType<typeof resolveAutoStyle>, effective: boolean}>}
+ */
+export async function rememberAndResolve(mdPath, content, chosen, opts = {}) {
+  await rememberStyle(mdPath, chosen, opts.home ? { home: opts.home } : {});
+  const picked = resolveAutoStyle(mdPath, content, opts);
+  // a Marp deck wears its own theme on screen and in the PDF
+  return { picked, effective: !picked.error && picked.source === 'remembered' && !isMarp(content) };
 }

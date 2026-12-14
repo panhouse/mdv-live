@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.28] - 2026-12-14
+
+### Added
+
+- `mdv style` と `mdv styles new`：スタイルは Claude Code が1行で決める（画面の Style 欄の代わり）。`mdv style <file.md>` で今効いているスタイルと理由（front-matter／remembered／mdv.config.json／default／undecided）を JSON 1行で返す。`mdv style <file.md> <名前|呼び名|CSS|default>` はそのファイルに覚える（`mdv show --style` と同じ処理）。前文の `css:` が勝つ時は `effective:false` で返す。`mdv style <フォルダ> <名前>` はそのフォルダの `mdv.config.json` の `css` に書く（ほかのキーは残す・~/projects の案件の中だけ）。`--unset` で外す。`mdv styles new <名前> --from <元>` は元の CSS と対の pdf-options を写して新しいスタイルを作る（同じ名前・呼び名があれば上書きせず止める）。壊れた `mdv.config.json`・`.mdv/state.json`・`styles.json` は上書きせずエラーの code で返す。
+
+### Fixed
+
+- 前文に `css:` が在る md に `mdv show --style X`／`mdv pdf --style X` を打つと、画面は前文のままなのに `styleReason:"option"` と返り、PDF は X で出ていた（画面と PDF が食い違う）。効き方の順を1つ（前文＞覚えた物＞mdv.config.json＞既定）にそろえ、show・pdf・style の3つが同じ処理で覚えて答える。前文が勝つ時は `effective:false`・`styleReason:"front-matter"` を返し、PDF も前文の CSS で出す。
+- `.mdv` や `state.json` がリンクの時・読めない時は、空と見なして書き直さずエラー（STATE_INVALID）にする。
+- `mdv pdf` と画面の PDF ボタン：md の前文の `document_title`（PDF の題名）と `page_media_type: print`（長い表の見出しの行をページごとに繰り返す）が 0.6.20 から PDF に届いていなかった（題名が一時ファイルの URL になり、表は2ページ目から見出しなし）→ この2つだけ届ける（#37）。
+- `mdv pdf -h` の説明を今の順に直す（前文の `css:` が先・`--style` は `.mdv/state.json` に覚える）。
+
 ## [0.6.27] - 2026-12-14
 
 ### Removed
@@ -14,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `mdv.config.json` に `pdfOptions` だけ（`css` なし）を書いた時も、画面の PDF ボタンと `mdv pdf` がその PDF options を使う（今までは画面では Style 欄を通してだけ効いていた）。
+
 ## [0.6.26] - 2026-12-14
 
 ### Changed

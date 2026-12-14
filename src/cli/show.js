@@ -43,7 +43,7 @@ import { DEFAULT_PORT } from '../config/constants.js';
 import { extractBlocks, extractHeadings } from '../rendering/headings.js';
 import { blockAnchor, matchHeading, popoutKey, popoutUrl, sectionAnchor } from '../static/lib/blockPopout.js';
 import { projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
-import { rememberStyle, resolveStyleOption } from '../styles/rememberStyle.js';
+import { rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
 import { styleChoices } from '../styles/presetDirs.js';
 import { UsageError } from './errors.js';
 
@@ -107,6 +107,7 @@ Usage: mdv show <file> [--heading <text>] [--style <name|file.css>] [--open | --
                     {ok,status,shown,url,file,path,heading,view,style,styleReason,server}
                     status = "ready" (URL only, screen untouched, shown:false) | "shown" (shown:true)
                     styleReason = option | remembered | front-matter | mdv.config.json | default | undecided
+                    with --style: effective (false = a front matter css: still wins)
                     undecided → styleCandidates + styles [{name,label,for}]
                     errors: {ok:false,code,error,candidates?,styles?}
 
@@ -361,15 +362,27 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
 
     // 0.6.19: remembered in the project's .mdv/state.json — the .md is
     // never written (an agent's next Edit would fail on a changed file).
-    if (chosen) await rememberStyle(file, chosen, deps.home ? { home: deps.home } : {});
-    const style = resolveAutoStyle(file, content, {
+    // 0.6.28: then the ONE rule answers (front matter > remembered >
+    // mdv.config.json) — a front matter css: still wins on screen, so the
+    // answer says so (effective:false) instead of "option".
+    // 0.6.28: a linked .md inside the served folder is shown — and its
+    // style kept — under the path as given: that is the path the screen
+    // asks GET /api/doc-style with, and the one `mdv style` / `mdv pdf`
+    // use. A link out of the served folder falls back to the real file.
+    const given = path.resolve(positionals[0]).normalize('NFC');
+    const docPath = given !== file && isInside(server.root, given) ? given : file;
+    const autoOpts = {
       serverRoot: server.root,
       ...(deps.findPreset ? { findPreset: deps.findPreset } : {}),
       ...(deps.home ? { home: deps.home } : {}),
-    });
+    };
+    let style;
+    let effective = null;
+    if (chosen) ({ picked: style, effective } = await rememberAndResolve(docPath, content, chosen, autoOpts));
+    else style = resolveAutoStyle(docPath, content, autoOpts);
     if (style.error) throw new ShowError('STYLE_NOT_FOUND', style.error);
 
-    const relPath = path.relative(server.root, file).split(path.sep).join('/');
+    const relPath = path.relative(server.root, docPath).split(path.sep).join('/');
     const url = buildUrl(server.port, relPath, heading && heading.text);
     const result = {
       ok: true,
@@ -381,9 +394,10 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
       heading: heading ? heading.text : null,
       view: null,
       style: style.name || (style.css ? path.basename(style.css, '.css') : 'default'),
-      styleReason: chosen ? 'option' : style.source,
+      styleReason: effective ? 'option' : style.source,
       server,
     };
+    if (chosen) result.effective = effective;
     if (style.css) result.css = style.css;
     if (style.candidates) {
       result.styleCandidates = style.candidates;

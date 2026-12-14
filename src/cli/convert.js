@@ -20,7 +20,7 @@ import { exportMarkdownPdf, exportMarpPdf } from '../services/pdf.js';
 import { PRESETS, resolvePdfOptions, resolveStyle } from '../styles/index.js';
 import { findPreset, listPresets, looksLikePresetName, presetDirs, styleChoices } from '../styles/presetDirs.js';
 import { resolveAutoStyle } from '../styles/autoStyle.js';
-import { rememberStyle, resolveStyleOption } from '../styles/rememberStyle.js';
+import { rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
 import { loadConfig } from './config.js';
 import { UsageError } from './errors.js';
 
@@ -294,46 +294,20 @@ export async function runConvert({ values, positionals = [] }, { auto = false, h
       return 1;
     }
   }
-  if (auto && (values.style || values.css)) {
-    // `mdv pdf --style X`: X = a name from `mdv styles` (or its label,
-    // e.g. 提案書), a CSS path, or default. Remembered for the file in the
-    // project's .mdv/state.json so the screen shows the same style
-    // (src/styles/rememberStyle.js; the .md is never written).
+  if (auto) {
+    // `mdv pdf [--style X]`: X = a name from `mdv styles` (or its label,
+    // e.g. 提案書), a CSS path, or default — remembered for the file in the
+    // project's .mdv/state.json (the .md is never written). What prints is
+    // what the screen shows: one rule (src/styles/autoStyle.js), so a
+    // front matter css: still wins over X (styleReason front-matter,
+    // effective:false). Never a silent unstyled PDF when the project has
+    // styles to choose from.
     const abs = path.resolve(input);
-    const chosen = resolveStyleOption(abs, values.style || values.css);
-    if (!chosen.ok) return styleFailure(values.json, 'STYLE_NOT_FOUND', chosen.error, { input: abs });
-    const content = await fs.readFile(abs, 'utf-8').catch(() => null);
-    if (content !== null && !isMarp(content)) {
-      try {
-        await rememberStyle(abs, chosen);
-      } catch (e) {
-        if (e.code !== 'STATE_INVALID') throw e;
-        return styleFailure(values.json, 'STATE_INVALID', e.message, { input: abs });
-      }
-    }
-    styleArg = chosen.css || undefined;
-    pdfOptionsPath = values['pdf-options'] || chosen.pdfOptions || undefined;
-    extra.styleName = chosen.name;
-    extra.styleReason = 'option';
-  } else if (auto) {
-    // `mdv pdf`: the style remembered for the file (.mdv/state.json, by
-    // `mdv show/pdf --style`), a front matter css:, or mdv.config.json — the same rule as the
-    // screen (src/styles/autoStyle.js). Never a silent unstyled PDF when
-    // the project has styles to choose from.
-    const abs = path.resolve(input);
-    const content = await fs.readFile(abs, 'utf-8').catch(() => '');
-    const picked = resolveAutoStyle(abs, content);
-    extra.styleReason = picked.source;
-    extra.styleName = picked.name || (picked.css ? path.basename(picked.css, '.css') : 'default');
-    if (picked.candidates) extra.styleCandidates = picked.candidates;
-    if (picked.error || picked.source === 'undecided') {
-      const code = picked.error ? 'STYLE_NOT_FOUND' : 'STYLE_UNDECIDED';
-      const error = picked.error
-        || 'no style is chosen for this file but the project has styles/ — pick one: mdv pdf <file> --style <name> (see: mdv styles)';
-      return styleFailure(values.json, code, error, { input: abs, ...extra });
-    }
+    const picked = await pdfStyleFor(abs, values.style || values.css);
+    if (!picked.ok) return styleFailure(values.json, picked.code, picked.error, { input: abs, ...picked.extra });
     styleArg = picked.css || undefined;
     pdfOptionsPath = values['pdf-options'] || picked.pdfOptions || undefined;
+    Object.assign(extra, picked.extra);
   } else {
     const config = await loadConfig(process.cwd());
     styleArg = values.style || values.css || config.css;
@@ -344,6 +318,58 @@ export async function runConvert({ values, positionals = [] }, { auto = false, h
     return convertToPdf(input, values.output, styleArg, pdfOptionsPath);
   }
   return runConvertJson(input, values.output, styleArg, pdfOptionsPath, { extra });
+}
+
+/**
+ * The style `mdv pdf` prints `abs` with (0.6.28: one rule with the screen).
+ * With `style` (--style): remembered first (rememberAndResolve), then the
+ * rule answers — a front matter css: wins over it. A Marp deck ignores
+ * styles; nothing is remembered for it.
+ * @returns {Promise<{ok: true, css: string|null, pdfOptions: string|null, extra: object}
+ *   | {ok: false, code: string, error: string, extra: object}>}
+ *   extra = {styleName, styleReason, effective?, styleCandidates?}
+ */
+export async function pdfStyleFor(abs, style, { home } = {}) {
+  const homeOpt = home ? { home } : {};
+  let content;
+  try {
+    content = await fs.readFile(abs, 'utf-8');
+  } catch (e) {
+    // never remember anything for a file that cannot be read (the PDF fails anyway)
+    return { ok: false, code: 'READ_FAILED', error: `cannot read: ${abs} (${e.code || e.message})`, extra: {} };
+  }
+  const nameOf = (p) => p.name || (p.css ? path.basename(p.css, '.css') : 'default');
+  let picked;
+  const extra = {};
+  if (style) {
+    const find = home ? (n) => findPreset(n, presetDirs({ home })) : undefined;
+    const chosen = resolveStyleOption(abs, style, { ...(find ? { find } : {}), ...homeOpt });
+    if (!chosen.ok) return { ok: false, code: 'STYLE_NOT_FOUND', error: chosen.error, extra };
+    if (isMarp(content)) {
+      return { ok: true, css: chosen.css, pdfOptions: chosen.pdfOptions, extra: { styleName: chosen.name, styleReason: 'option' } };
+    }
+    let effective;
+    try {
+      ({ picked, effective } = await rememberAndResolve(abs, content, chosen, { ...homeOpt, ...(find ? { findPreset: find } : {}) }));
+    } catch (e) {
+      if (e.code !== 'STATE_INVALID') throw e;
+      return { ok: false, code: 'STATE_INVALID', error: e.message, extra };
+    }
+    extra.effective = effective;
+    extra.styleReason = effective ? 'option' : picked.source;
+  } else {
+    picked = resolveAutoStyle(abs, content, homeOpt);
+    extra.styleReason = picked.source;
+  }
+  extra.styleName = nameOf(picked);
+  if (picked.candidates) extra.styleCandidates = picked.candidates;
+  if (picked.error || picked.source === 'undecided') {
+    const code = picked.error ? (picked.code || 'STYLE_NOT_FOUND') : 'STYLE_UNDECIDED';
+    const error = picked.error
+      || 'no style is chosen for this file but the project has styles/ — pick one: mdv pdf <file> --style <name> (see: mdv styles)';
+    return { ok: false, code, error, extra };
+  }
+  return { ok: true, css: picked.css, pdfOptions: picked.pdfOptions, extra };
 }
 
 /** `mdv pdf` style failure: exit 2 with the presets to choose from. */
@@ -442,11 +468,15 @@ MDV pdf - Markdown to PDF with the style chosen for the file
 
 Usage: mdv pdf <input.md> [-o <output.pdf>] [--style <name|file.css|default>] [--pdf-options <file>] [--json]
 
+--style <x>  a name from \`mdv styles\` (or its label, e.g. 提案書), a CSS path,
+             or default. Remembered for the file in the project's
+             .mdv/state.json (the .md is not changed), so \`mdv show\` and
+             \`mdv style\` see the same.
+
 Style, first hit wins (the same rule the screen and its print button use):
-  1. --style <x>   a name from \`mdv styles\` (or its label, e.g. 提案書), a CSS
-                   path, or default. Remembered for the file (front matter
-                   css:, hidden on screen) so \`mdv show\` shows the same.
-  2. the style remembered for the file (by an earlier --style)
+  1. css: in the .md's own front matter (written by a person; read only) —
+     it wins even over --style (then effective:false, styleReason front-matter)
+  2. the style remembered for the file (this --style, or an earlier one)
   3. mdv.config.json  css / pdfOptions, nearest one above the .md, inside the project
   4. nothing chosen: built-in default — unless the project has styles/*.css,
      then it stops (exit 2, STYLE_UNDECIDED) and lists what to pick from.
@@ -454,8 +484,9 @@ Paired PDF options: pdf-options-<name>.json next to the CSS. --pdf-options alway
 A style that does not exist is exit 2 (STYLE_NOT_FOUND).
 
 --json prints one line on stdout:
-  {ok,input,output,style,pdfOptions,styleName,styleReason,bytes,pages,fresh}
-  styleReason = option | remembered | mdv.config.json | default
+  {ok,input,output,style,pdfOptions,styleName,styleReason,effective?,bytes,pages,fresh}
+  styleReason = option | front-matter | remembered | mdv.config.json | default
+  errors: {ok:false,code,error,styles?}
   fresh:false = this run did not write the PDF (an old file is still there).
 
 Examples:
