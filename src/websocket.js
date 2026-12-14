@@ -168,15 +168,29 @@ export function setupWebSocket(server, { serverId = null } = {}) {
     });
   };
 
+  // 0.6.41: a watched path is matched by its NFC form — macOS keeps a
+  // name with a dakuten as the app wrote it (NFD from Finder, a browser's
+  // save, Slack), the watcher reports it so, and `mdv show` watches it NFC.
+  // The update carries the path as that window wrote it.
+  const watchedAs = (watches, filePath) => {
+    if (!watches) return null;
+    if (watches.has(filePath)) return filePath;
+    const nfc = filePath.normalize('NFC');
+    for (const w of watches) if (w.normalize('NFC') === nfc) return w;
+    return null;
+  };
+
+  /** Does any window watch `filePath` (in any Unicode normal form)? */
+  wss.isWatched = (filePath) => [...clientWatches.values()].some((w) => watchedAs(w, filePath) !== null);
+
   wss.broadcastFileUpdate = (filePath, data) => {
-    const message = JSON.stringify(data);
     wss.clients.forEach((client) => {
       if (!isClientReady(client)) {
         return;
       }
-      const watches = clientWatches.get(client);
-      if (watches && watches.has(filePath)) {
-        client.send(message);
+      const as = watchedAs(clientWatches.get(client), filePath);
+      if (as !== null) {
+        client.send(JSON.stringify(as === filePath || !('path' in data) ? data : { ...data, path: as }));
       }
     });
   };

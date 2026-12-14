@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.41] - 2026-12-14
+
+### Fixed
+
+- 0.7.0 の前の画面の点検（Carbon）の6件。見せる画面と別ウィンドウで、Mermaid の図のリンク（`click N "/B/x.md"`＝SVG の `xlink:href`）が止まらず別の案件のファイルとファイル一覧が出ていた → `xlink:href` と `<area href>` も同じく止める。見せる画面で Marp のスライドの発表者ツール（ボタンと P）が開き、スピーカーノートが出ていた → 見せる画面にはボタンを出さず、P も効かない。普通の画面で「接続先が変わりました」の後、⌘E の自動保存が別の案件の同じ名前の md を上書きし、左の一覧から別の案件のファイルが開き、帯が上の操作の列を隠していた → その画面からはサーバーに何も頼まない（保存・ファイル・一覧・アップロード・停止）・帯の分だけ画面を下げる。見せる画面で罫線の構成図（箱と矢印の図）が木として折り返され、右が切れて横にも送れなかった → 字の後ろにも罫線のある図は折り返さず横に送る（別ウィンドウは窓の幅に縮める）。macOS の濁点つきのファイル名（NFD）を `mdv show` で開くと書き換えに追従しなかった → 見張りのパスを NFC でそろえて照らす。Marp のスライドに `mdv show --heading … --popout` を打つと、体裁の崩れた1枚だけの別ウィンドウで成功を返していた → `USAGE` で失敗し `--open` を案内する（スライドの節は別ウィンドウで正しく出せないため、出さずに止めるのが一番簡単）。
+
 ## [0.6.37] - 2026-12-14
 
 ### Fixed

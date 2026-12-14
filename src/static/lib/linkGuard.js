@@ -8,7 +8,20 @@
  * the file list and another customer's file; it is stopped. A link to
  * another host opens in a new tab (the shared window stays on the
  * document). `#anchor` and mailto:/tel: are left to the browser.
+ *
+ * 0.6.41: every link the browser follows counts — an SVG `<a xlink:href>`
+ * (a Mermaid `click N "/B/x.md"` node has no `href` attribute) and an
+ * image map's `<area href>` too, not just `a[href]`.
  */
+const XLINK = 'http://www.w3.org/1999/xlink';
+
+/** The link a click lands on, and its address as written (or null). */
+function linkOf(target) {
+    const link = target && target.closest ? target.closest('a, area') : null;
+    if (!link) return null;
+    const href = link.getAttribute('href') ?? link.getAttributeNS(XLINK, 'href');
+    return href === null ? null : { link, href };
+}
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
 
 /**
@@ -41,9 +54,9 @@ export function classifyLink(href, base) {
  * @returns {boolean} true when the link was handled here (stopped or sent to a new tab)
  */
 export function guardSharedLink(event, base) {
-    const link = event.target && event.target.closest ? event.target.closest('a[href]') : null;
-    if (!link) return false;
-    const href = link.getAttribute('href');
+    const found = linkOf(event.target);
+    if (!found) return false;
+    const { href } = found;
     const kind = classifyLink(href, base);
     if (kind === 'anchor' || kind === 'mail') return false;
     // a middle-click on another site already opens a new tab

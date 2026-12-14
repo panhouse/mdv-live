@@ -47,7 +47,7 @@ export const PresentView = {
      * too. Managers are passed in (setter-injection style) to avoid imports
      * that would make this module depend on the whole app.
      */
-    seal({ fileTree, search, unread, sidebar, review, editor }) {
+    seal({ fileTree, search, unread, sidebar, review, editor, presenter }) {
         if (!this.on) return;
         for (const m of ['load', 'update', 'expandDirectory', 'loadMore', 'expandToPath']) {
             fileTree[m] = noopAsync;
@@ -65,6 +65,9 @@ export const PresentView = {
         // front matter) is not for the other side.
         editor.toggle = noopAsync;
         editor.show = noopAsync;
+        // 0.6.41: no Presenter View either (its button and P) — it shows
+        // the speaker notes this window never draws.
+        presenter.open = noop;
         this._watchCodeBlocks();
     },
 

@@ -11,6 +11,7 @@ import { state } from './state.js';
 import { elements } from './dom.js';
 import { scopeCss } from '../lib/scopeCss.js';
 import { keepPlace } from '../lib/scrollAnchor.js';
+import { requestsStopped } from '../lib/apiClient.js';
 
 // Which file the <style id="doc-style-css"> belongs to. 0.6.21: kept in
 // memory, not as a data-path attribute — the present window is shown to the
@@ -36,6 +37,8 @@ export const PdfStyleManager = {
             this.docStyle = null;
             return;
         }
+        // 0.6.41: another folder's server now (lib/apiClient.js stopRequests)
+        if (requestsStopped()) return;
         let data;
         try {
             const res = await fetch('/api/doc-style?path=' + encodeURIComponent(tab.path));

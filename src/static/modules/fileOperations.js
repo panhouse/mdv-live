@@ -9,7 +9,7 @@ import { elements } from './dom.js';
 import { updateTabPaths } from './utils.js';
 import { DialogManager } from './dialog.js';
 import { TabManager } from './tabs.js';
-import { MDVApi } from '../lib/apiClient.js';
+import { MDVApi, requestsStopped } from '../lib/apiClient.js';
 
 export const FileOperationsManager = {
     async createDirectory(parentPath) {
@@ -83,6 +83,8 @@ export const FileOperationsManager = {
 
     async upload(targetPath, files) {
         if (!files || files.length === 0) return;
+        // 0.6.41: another folder's server now (lib/apiClient.js stopRequests)
+        if (requestsStopped()) return;
 
         elements.uploadOverlay.classList.remove('hidden');
         elements.uploadProgressFill.style.width = '0%';

@@ -542,14 +542,21 @@ body.popout-page .markdown-body pre.code-wrap code {
 }
 
 /* 0.6.33: another folder's server took this window's port
-   (lib/serverIdentity.js) — the window keeps what it shows and says so. */
+   (lib/serverIdentity.js) — the window keeps what it shows and says so.
+   0.6.41: the notice has a fixed height and the whole window moves down
+   under it (it covered the toolbar of an ordinary window). */
 .server-changed-notice {
     position: fixed;
     top: 0;
     left: 0;
     right: 0;
     z-index: 10000;
-    padding: 8px 16px;
+    box-sizing: border-box;
+    height: 40px;
+    padding: 0 16px;
+    line-height: 39px;
+    white-space: nowrap;
+    overflow: hidden;
     font-size: 15px;
     text-align: center;
     color: #8a5a00;
@@ -557,7 +564,7 @@ body.popout-page .markdown-body pre.code-wrap code {
     border-bottom: 1px solid #f0d58a;
 }
 [data-theme="dark"] .server-changed-notice { color: #f9e2af; background: #3a3320; border-color: #6b5b2a; }
-body:has(#serverChangedNotice) .content { padding-top: 56px; }
+body:has(#serverChangedNotice) .container { margin-top: 40px; height: calc(100vh - 40px); }
 
 .status {
     display: flex;

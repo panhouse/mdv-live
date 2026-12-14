@@ -56,6 +56,7 @@ import { FileTreeManager } from './fileTree.js';
 import { applyRenderedFile } from './renderedFile.js';
 import { PdfStyleManager } from './pdfStyle.js';
 import { createServerIdentity, SERVER_CHANGED_TEXT } from '../lib/serverIdentity.js';
+import { stopRequests } from '../lib/apiClient.js';
 
 export const WebSocketManager = {
     _contentRenderer: null,
@@ -85,6 +86,9 @@ export const WebSocketManager = {
     _stop() {
         this.stopped = true;
         this.verified = false;
+        // 0.6.41: nothing more is asked of that server — no ⌘E autosave
+        // over its file of the same name, no file from the sidebar.
+        stopRequests(SERVER_CHANGED_TEXT);
         if (state.ws) {
             state.ws.onclose = null;
             state.ws.close();
