@@ -119,12 +119,15 @@ test('5: a Marp deck in the present window carries no speaker notes (not even in
   expect(await page.content()).not.toContain('A社との交渉内容');
 });
 
-test('6: the pop-out header shows the file name, never its folders', async ({ context }) => {
+test('6: the pop-out window shows the file name (title only), never its folders', async ({ context }) => {
   const opened = [];
   const r = await show('pop/社内用/doc.md', { popout: true, heading: '予算' }, { openUrl: async (u) => { const p = await context.newPage(); opened.push(p); await p.goto(u); }, openWaitMs: 10_000 });
   expect(r.out.shown).toBe(true);
-  await expect(opened[0].locator('#popoutName')).toContainText('doc.md');
-  await expect(opened[0].locator('#popoutName')).not.toContainText('社内用');
+  // 0.6.23: no header bar — the file name is only in the title, never the folder
+  await expect(opened[0].locator('#popoutBody')).toBeVisible();
+  await expect.poll(() => opened[0].title()).toContain('doc.md');
+  expect(await opened[0].title()).not.toContain('社内用');
+  expect(await opened[0].evaluate(() => document.body.innerText)).not.toContain('社内用');
   await opened[0].close();
 });
 
@@ -205,7 +208,6 @@ test('carbon 4: pop-out of one code block — fits the width by default and wear
   expect(r.out).toMatchObject({ shown: true, view: 'popout' });
   const pop = opened[0];
   await expect(pop.locator('#popoutScale pre')).toContainText('【終わり】');
-  await expect(pop.locator('#popoutFit')).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => pop.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   await expect(pop.locator('#popoutBody')).toHaveClass(/pdf-style-preview/);
   await pop.close();
@@ -225,7 +227,6 @@ test('dogfood 0.6.21: pop-out in a narrow window — "fit" shrinks the highlight
   const pop = opened[0];
   await expect(pop.locator('#popoutScale pre code.hljs')).toContainText('【終わり】');
   await pop.setViewportSize({ width: 430, height: 700 });
-  await expect(pop.locator('#popoutFit')).toHaveAttribute('aria-pressed', 'true');
   // the right end of the text (not the box: highlight.js makes <code> scroll by itself)
   await expect.poll(() => pop.evaluate(() => {
     const r = document.createRange();
