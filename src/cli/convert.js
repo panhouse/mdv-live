@@ -376,8 +376,8 @@ export async function pdfStyleFor(abs, style, { home } = {}) {
     try {
       ({ picked, effective } = await rememberAndResolve(abs, content, chosen, { ...homeOpt, ...(find ? { findPreset: find } : {}) }));
     } catch (e) {
-      if (e.code !== 'STATE_INVALID') throw e;
-      return { ok: false, code: 'STATE_INVALID', error: e.message, extra };
+      if (e.code !== 'STATE_INVALID' && e.code !== 'OUTSIDE_PROJECT') throw e;
+      return { ok: false, code: e.code, error: e.message, extra };
     }
     extra.effective = effective;
     extra.styleReason = effective ? 'option' : picked.source;

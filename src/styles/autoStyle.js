@@ -45,6 +45,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { readFrontMatter } from '../rendering/frontMatter.js';
+import { isMarp } from '../rendering/markdown.js';
 import { findPreset, isDefaultStyle, looksLikePresetName, pairedPdfOptions, presetDirs } from './presetDirs.js';
 import { readRememberedStyle } from './rememberStyle.js';
 
@@ -149,9 +150,10 @@ export function styleDependencies(mdPath, picked, opts = {}) {
 /**
  * @param {string} mdPath - absolute path of the markdown file
  * @param {string} content - its text
- * @param {{home?: string, stopAt?: string, serverRoot?: string, findPreset?: typeof findPreset}} [opts]
- *   serverRoot = the viewer's root, also allowed to hold the CSS
- * @returns {{css: string|null, pdfOptions: string|null, source: 'remembered'|'front-matter'|'mdv.config.json'|'default'|'undecided', candidates?: string[], error?: string, code?: 'STYLE_NOT_FOUND'|'STATE_INVALID'|'CONFIG_INVALID'|'CATALOG_INVALID'}}
+ * @param {{home?: string, stopAt?: string, serverRoot?: string, findPreset?: typeof findPreset, remembered?: {value: string, root: string}|null}} [opts]
+ *   serverRoot = the viewer's root, also allowed to hold the CSS;
+ *   remembered = use this instead of .mdv/state.json (answer before writing)
+ * @returns {{css: string|null, pdfOptions: string|null, source: 'remembered'|'front-matter'|'mdv.config.json'|'default'|'undecided', candidates?: string[], error?: string, code?: 'STYLE_NOT_FOUND'|'STATE_INVALID'|'CONFIG_INVALID'|'CATALOG_INVALID'|'STYLES_UNREADABLE'}}
  */
 export function resolveAutoStyle(mdPath, content, opts = {}) {
   const home = opts.home || os.homedir();
@@ -188,6 +190,17 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
     }
     return picked;
   };
+  // 0.6.34: a PDF options file named by a front matter / mdv.config.json
+  // follows the same rule as the CSS (another customer's header/footer
+  // must not be pulled in through `../B/pdf-options.json`).
+  const withPdf = (picked, value, base) => {
+    if (!value || picked.error) return picked;
+    const file = path.resolve(base, value);
+    if (!insideAny(realpath(file), allowed.map(realpath))) {
+      return { css: null, pdfOptions: null, source: picked.source, code: 'STYLE_NOT_FOUND', error: `pdf-options outside the project: ${value}` };
+    }
+    return { ...picked, pdfOptions: file };
+  };
 
   // 1. a `css:` written in the file's own front matter (read, never
   // written). 0.6.20: before the remembered one — the memory is keyed by
@@ -195,14 +208,13 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
   // must not wear the old one's style when it names its own.
   const fm = readFrontMatter(content);
   if (fm.css) {
-    const picked = fromValue(fm.css, mdDir, 'front-matter');
-    const fmPdf = fm['pdf-options'] || fm.pdfOptions;
-    if (fmPdf && !picked.error) picked.pdfOptions = path.resolve(mdDir, fmPdf);
-    return picked;
+    return withPdf(fromValue(fm.css, mdDir, 'front-matter'), fm['pdf-options'] || fm.pdfOptions, mdDir);
   }
 
-  // 2. what `mdv show/pdf --style` remembered (.mdv/state.json)
-  const remembered = readRememberedStyle(mdPath, { home });
+  // 2. what `mdv show/pdf --style` remembered (.mdv/state.json).
+  // 0.6.34: opts.remembered ({value, root} | null) answers "what if it
+  // were this" — `mdv style` asks before writing, so a failure writes nothing.
+  const remembered = Object.hasOwn(opts, 'remembered') ? opts.remembered : readRememberedStyle(mdPath, { home });
   if (remembered && remembered.error) return { css: null, pdfOptions: null, source: 'remembered', code: 'STATE_INVALID', error: remembered.error };
   if (remembered) return fromValue(remembered.value, remembered.root, 'remembered');
 
@@ -223,19 +235,29 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
       return { css: null, pdfOptions: null, source: 'mdv.config.json', code: 'CONFIG_INVALID', error: `not valid JSON: ${configPath}` };
     }
     if (parsed && typeof parsed.css === 'string') {
-      const picked = fromValue(parsed.css, dir, 'mdv.config.json');
-      if (typeof parsed.pdfOptions === 'string' && !picked.error) picked.pdfOptions = path.resolve(dir, parsed.pdfOptions);
-      return picked;
+      return withPdf(fromValue(parsed.css, dir, 'mdv.config.json'), typeof parsed.pdfOptions === 'string' ? parsed.pdfOptions : null, dir);
     }
-    if (parsed && typeof parsed.pdfOptions === 'string') configPdfOptions = path.resolve(dir, parsed.pdfOptions);
+    if (parsed && typeof parsed.pdfOptions === 'string') {
+      const own = withPdf({ css: null, pdfOptions: null, source: 'mdv.config.json', name: 'default' }, parsed.pdfOptions, dir);
+      if (own.error) return own;
+      configPdfOptions = own.pdfOptions;
+    }
     break; // a config without css: stop here, don't keep climbing past it
   }
 
+  // 0.6.34: a Marp deck wears its own theme — never undecided (mdv pdf
+  // refused a deck in a project with styles/ for a style it never uses)
   const candidates = [];
-  for (const dir of dirs) {
+  for (const dir of isMarp(content) ? [] : dirs) {
     const stylesDir = path.join(dir, 'styles');
     if (!isDir(stylesDir)) continue;
-    for (const f of fs.readdirSync(stylesDir).sort()) {
+    // 0.6.34: an unreadable styles/ is an answer, never a throw (the
+    // viewer's route and its style watcher call this)
+    let names;
+    try { names = fs.readdirSync(stylesDir); } catch (e) {
+      return { css: null, pdfOptions: null, source: 'undecided', code: 'STYLES_UNREADABLE', error: `cannot read ${stylesDir} (${e.code || e.message}); fix its permissions or choose a style for this file` };
+    }
+    for (const f of names.sort()) {
       if (f.toLowerCase().endsWith('.css')) candidates.push(path.join(stylesDir, f));
     }
   }

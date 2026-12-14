@@ -72,10 +72,10 @@ Usage: mdv style <file.md> [--json]                  The style this file gets no
   folder   written to <folder>/mdv.config.json "css" (other keys kept): the
            default for every .md below it. Only inside a project under ~/projects.
   --json   one JSON line:
-           {ok,file|folder,style,label,css,pdfOptions,styleReason,effective?,note?,candidates?,styles?}
+           {ok,file|folder,style,label,css,pdfOptions,styleReason,effective?,note?,styleCandidates?,styles?}
            styleReason = front-matter | remembered | mdv.config.json | default | undecided
            errors: {ok:false,code,error,styles?}
-           codes: NOT_FOUND NOT_MARKDOWN STYLE_NOT_FOUND STATE_INVALID CONFIG_INVALID CATALOG_INVALID OUTSIDE_PROJECT
+           codes: NOT_FOUND NOT_MARKDOWN STYLE_NOT_FOUND STYLES_UNREADABLE STATE_INVALID CONFIG_INVALID CATALOG_INVALID OUTSIDE_PROJECT
 
 The screen and \`mdv pdf\` use exactly the style this reports.
 
@@ -211,7 +211,7 @@ export async function runStyle({ values, positionals = [] }, deps = {}) {
     return done(await styleFile(path.resolve(positionals[0]).normalize('NFC'), style, values.unset, { homeOpt, autoOpts, find, dirs }));
   } catch (err) {
     if (err instanceof StyleError) return fail(err.code, err.message, err.extra);
-    if (['STATE_INVALID', 'CONFIG_INVALID', 'CATALOG_INVALID'].includes(err.code)) return fail(err.code, err.message);
+    if (['STATE_INVALID', 'CONFIG_INVALID', 'CATALOG_INVALID', 'OUTSIDE_PROJECT'].includes(err.code)) return fail(err.code, err.message);
     return fail('STYLE_FAILED', err.message);
   }
 }
@@ -220,13 +220,19 @@ async function styleFile(file, style, unset, { homeOpt, autoOpts, find, dirs }) 
   const content = fs.readFileSync(file, 'utf-8');
   let chosen = null;
   let removed = null;
-  if (unset) {
-    removed = await forgetStyle(file, homeOpt);
-  } else if (style !== undefined) {
+  if (style !== undefined) {
     chosen = resolveStyleOption(file, style, { find, ...homeOpt });
     if (!chosen.ok) throw new StyleError(chosen.code || 'STYLE_NOT_FOUND', chosen.error);
   }
-  const picked = chosen ? (await rememberAndResolve(file, content, chosen, autoOpts)).picked : resolveAutoStyle(file, content, autoOpts);
+  // 0.6.34: --unset asks "what if nothing were remembered" first and
+  // forgets only when that is not a failure (it used to fail after the
+  // memory was already gone); rememberAndResolve does the same for a style.
+  let picked;
+  if (chosen) picked = (await rememberAndResolve(file, content, chosen, autoOpts)).picked;
+  else if (unset) {
+    picked = resolveAutoStyle(file, content, { ...autoOpts, remembered: null });
+    if (!picked.error) removed = await forgetStyle(file, homeOpt);
+  } else picked = resolveAutoStyle(file, content, autoOpts);
   if (picked.error) {
     throw new StyleError(picked.code || 'STYLE_NOT_FOUND', picked.error, { file, styleReason: picked.source, ...(chosen ? { remembered: chosen.name } : {}) });
   }
@@ -246,7 +252,7 @@ async function styleFile(file, style, unset, { homeOpt, autoOpts, find, dirs }) 
   }
   if (removed !== null) result.unset = removed;
   if (picked.candidates) {
-    result.candidates = picked.candidates;
+    result.styleCandidates = picked.candidates;
     result.styles = styleChoices(dirs);
   }
   return result;
@@ -293,7 +299,7 @@ async function styleFolder(dir, style, unset, { homeOpt, autoOpts, find, dirs, h
   if (changed !== null) result.changed = changed;
   if (unset) result.unset = changed;
   if (picked.candidates) {
-    result.candidates = picked.candidates;
+    result.styleCandidates = picked.candidates;
     result.styles = styleChoices(dirs);
   }
   return result;

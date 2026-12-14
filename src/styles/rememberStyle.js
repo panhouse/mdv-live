@@ -41,6 +41,18 @@ export class StateFileError extends Error {
 
 const isLink = (p) => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
 
+/**
+ * 0.6.34: a project folder that is itself a link (~/projects/A_link → B)
+ * is another project — never written through. (Read is fine: it shows
+ * what that project remembers.) Code OUTSIDE_PROJECT, like `mdv style <folder>`.
+ */
+function refuseLinkedProject(root) {
+  if (!isLink(root)) return;
+  const err = new Error(`the project folder is a symbolic link to another folder (nothing was written): ${root}`);
+  err.code = 'OUTSIDE_PROJECT';
+  throw err;
+}
+
 /** The state file's object; {} if there is none. 0.6.20: a broken one throws — never read as empty and overwritten. */
 function readState(file) {
   // 0.6.28: a .mdv (or state.json) that is a link may be another project's
@@ -123,10 +135,16 @@ export function resolveStyleOption(mdPath, style, { find = findPreset, home } = 
   return { ok: true, name: path.basename(css, '.css'), css, pdfOptions: pairedPdfOptions(path.dirname(css), path.basename(css, '.css')), preset: false };
 }
 
+/** The value `chosen` (from resolveStyleOption) is remembered as, relative to `root`. */
+function memoryValue(chosen, root) {
+  return chosen.preset ? chosen.name : toPosix(path.relative(root, chosen.css));
+}
+
 /** Remember `chosen` (from resolveStyleOption) for `mdPath`. The .md is never touched. */
 export async function rememberStyle(mdPath, chosen, opts = {}) {
   const { root, file, key } = memoryLocation(mdPath, opts);
-  const value = chosen.preset ? chosen.name : toPosix(path.relative(root, chosen.css));
+  refuseLinkedProject(root);
+  const value = memoryValue(chosen, root);
   await withLock(file, async () => {
     const state = readState(file);
     const styles = state.styles || {};
@@ -142,7 +160,8 @@ export async function rememberStyle(mdPath, chosen, opts = {}) {
  * @returns {Promise<boolean>} true if there was one. No state file → nothing is created.
  */
 export async function forgetStyle(mdPath, opts = {}) {
-  const { file, key } = memoryLocation(mdPath, opts);
+  const { root, file, key } = memoryLocation(mdPath, opts);
+  refuseLinkedProject(root);
   return withLock(file, async () => {
     const state = readState(file);
     const styles = state.styles || null;
@@ -164,11 +183,15 @@ export async function forgetStyle(mdPath, opts = {}) {
  * @param {string} content - the file's text
  * @param {{ok: true, name: string, css: string|null, preset: boolean}} chosen - from resolveStyleOption
  * @param {object} [opts] - resolveAutoStyle options (home, findPreset, serverRoot ...)
- * @returns {Promise<{picked: ReturnType<typeof resolveAutoStyle>, effective: boolean}>}
+ * @returns {Promise<{picked: ReturnType<typeof resolveAutoStyle>, effective: boolean}>} nothing is written when picked.error
  */
 export async function rememberAndResolve(mdPath, content, chosen, opts = {}) {
-  await rememberStyle(mdPath, chosen, opts.home ? { home: opts.home } : {});
-  const picked = resolveAutoStyle(mdPath, content, opts);
+  // 0.6.34: answer first ("what if it were remembered"), write only when
+  // that answer is not a failure — a failed call used to change state.json.
+  const homeOpt = opts.home ? { home: opts.home } : {};
+  const { root } = memoryLocation(mdPath, homeOpt);
+  const picked = resolveAutoStyle(mdPath, content, { ...opts, remembered: { value: memoryValue(chosen, root), root } });
+  if (!picked.error) await rememberStyle(mdPath, chosen, homeOpt);
   // a Marp deck wears its own theme on screen and in the PDF
   return { picked, effective: !picked.error && picked.source === 'remembered' && !isMarp(content) };
 }
