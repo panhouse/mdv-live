@@ -28,5 +28,8 @@ export const state = {
     uploadTargetPath: '',
     rootPath: '',
     pdfStylePath: localStorage.getItem(STORAGE_KEYS.PDF_STYLE_PATH) || '',
+    // 0.6.18: settles when the active file's own CSS (GET /api/doc-style)
+    // is applied — headingJump.js waits for it, since the CSS moves headings.
+    docStyleReady: Promise.resolve(),
     pdfOptionsPath: localStorage.getItem(STORAGE_KEYS.PDF_OPTIONS_PATH) || ''
 };

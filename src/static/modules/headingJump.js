@@ -7,6 +7,7 @@
  * 「第3回（12/14）話の筋」 too.
  */
 import { elements } from './dom.js';
+import { state } from './state.js';
 import { HEADING_SELECTOR } from '../lib/blockPopout.js';
 
 export function findHeading(root, text) {
@@ -24,7 +25,10 @@ export function findHeading(root, text) {
  * (modules/tabs.js renderActive), which would otherwise undo this jump.
  * @returns {Promise<boolean>} whether the heading was found
  */
-export function jumpToHeading(text) {
+export async function jumpToHeading(text) {
+    // The file's own CSS arrives asynchronously and changes heading
+    // positions — scroll only after it is applied (modules/pdfStyle.js).
+    await state.docStyleReady.catch(() => {});
     return new Promise((resolve) => {
         setTimeout(() => {
             const heading = findHeading(elements.content, text);

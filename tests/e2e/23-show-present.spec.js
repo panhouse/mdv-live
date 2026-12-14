@@ -89,7 +89,7 @@ test('--open goes to the most recently active window only, and is "shown" on its
   await second.goto(`${server.baseURL}/?view=present`);
   await expect(second.locator('#statusText')).toHaveText('Connected');
   await expect(first.locator('#statusText')).toHaveText('Connected');
-  await first.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await first.evaluate(() => window.dispatchEvent(new window.Event('focus')));
   await first.waitForTimeout(100);
 
   const r = await show({ open: true, heading: '第3回' });
@@ -99,6 +99,15 @@ test('--open goes to the most recently active window only, and is "shown" on its
   await expect(second.locator('#content h1')).toHaveCount(0);
   await first.close();
   await second.close();
+});
+
+test('a show arriving while the window is still opening the same file makes ONE tab (file name stays in the toolbar)', async ({ page }) => {
+  const opened = [];
+  const openUrl = async (u) => { opened.push(u); await page.goto(u); };
+  const r = await show({ open: true, heading: '第3回' }, { openUrl, openWaitMs: 10_000 });
+  expect(r.out).toMatchObject({ status: 'shown', window: 'opened' });
+  await expect(page.locator('.toolbar-spacer')).toHaveText('企画.md');
+  await expect(page.locator('#tabBar .tab')).toHaveCount(1);
 });
 
 test('--popout: one window that keeps the same section through edits above it, reused on the next call', async ({ context }) => {

@@ -35,7 +35,20 @@ import { MDVApi } from '../lib/apiClient.js';
 import { applyRenderedFile } from './renderedFile.js';
 
 export const TabManager = {
-    async open(path) {
+    // 0.6.18: two opens of the same not-yet-open path at once (the page's
+    // own ?path= and a `mdv show` message arriving during load) used to
+    // both fetch and push — two tabs of one file. Share the first one.
+    _opening: new Map(),
+
+    open(path) {
+        const pending = this._opening.get(path);
+        if (pending) return pending;
+        const run = this._open(path).finally(() => this._opening.delete(path));
+        this._opening.set(path, run);
+        return run;
+    },
+
+    async _open(path) {
         const existingIndex = state.tabs.findIndex(t => t.path === path);
         if (existingIndex >= 0) {
             await this.switch(existingIndex);

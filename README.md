@@ -158,20 +158,24 @@ mdv convert \
 
 `src/styles/report.example.css` と `src/styles/report.pdf-options.example.json` はサンプルです。必要に応じて任意の CSS / JSON ファイルを指定してください。
 
-#### `mdv show` / `mdv pdf`（スクリプト・AI エージェント向けの入口, 0.6.18）
+#### `mdv show` / `mdv pdf` / `mdv styles`（AI エージェント向けの入口, 0.6.18）
 
 ```bash
-mdv show 02_議事録/2026-12-14.md --heading 話の筋   # 今あるウィンドウにタブで出して見出しへ飛ぶ
-# SHOWN http://localhost:8642/?path=...&heading=... window=existing server=8642 (reused)
-mdv pdf 04_提案/提案.md --json                      # ファイルが求める CSS で PDF。結果は1行の JSON
+mdv styles --json                                              # 選べるスタイル（名前・呼び名・何向けか・場所）
+mdv show 04_提案/提案.md --style 提案書 --open --json            # 見せる画面に出す。スタイルはこのファイルに覚える
+mdv show 04_運営/ツリー.md --heading 第3回 --popout --json        # その見出しの節だけ別ウィンドウに（追従する）
+mdv pdf 04_提案/提案.md --json                                   # 覚えたスタイルで PDF
 ```
 
-- `mdv show <file>`：そのファイルを含むフォルダで動いている mdv を探して使う（無ければ裏で1つ起動）。
-  開いているウィンドウにタブとして出し、`--heading` の見出しへ飛ぶ。ウィンドウが無ければ URL を背面で開く。
-  サーバーを止めたり立て直したりしない。`--json` で `{url, server, window, style, styleSource, ...}`。
-- `mdv pdf <file>`：CSS は ①`--style` ②前文（front matter）の `css:`（プリセット名か md からの相対パス。`pdf-options:` も可）
-  ③近くの `mdv.config.json` ④近くの `styles/` に CSS が**1つだけ**ある時はそれ ⑤既定、の順に決まる。
-  `styles/` に複数ある時は選ばず、`--json` の `styleCandidates` に並べる。
+- `mdv show <file>`：`--open` が無ければ画面は変えず URL だけ返す（`status:"ready"`）。`--open` は最後に使ったウィンドウ1つに、
+  `--popout` は見出しの節を別ウィンドウに出し、**画面から返事が来て初めて** `status:"shown"`（来なければ非ゼロ）。
+  見出しが曖昧なら `HEADING_AMBIGUOUS`＋候補、無ければ `HEADING_NOT_FOUND`。`--json` は誤りも含めて必ず JSON 1行。
+  サーバーは案件のフォルダ（`~/projects/<番号>_*` → git の root → 親フォルダ）で起こす。止めたり立て直したりしない。
+- `mdv show` が開く画面は見せる画面（`?view=present`）：ファイルの一覧・タブの帯・編集のボタンを出さず、文書とスタイルだけ。
+- スタイル：`--style`（名前・呼び名・CSS のパス・`default`）→ そのファイルに覚えた物（前文の `css:`。画面には出さない）→ `mdv.config.json` → 既定。
+  画面・画面の PDF ボタン・`mdv pdf` は同じ決まり。案件の `styles/` の CSS は勝手に当てず、決まらない時は `mdv pdf` が `STYLE_UNDECIDED`＋候補で止まる。
+  呼び名と説明はスタイルのフォルダの `styles.json`（`{"report": {"label": "提案書", "aliases": [...], "for": "..."}}`）。
+- `$MDV_OPENER`：ブラウザの代わりに URL を渡すコマンド（試験・別のブラウザ用）。
 - `mdv show` / `mdv pdf` を引数なしで打ち、同名のフォルダがある時は、従来どおりそのフォルダを表示する。
 
 #### プリセット名・`--json`（スクリプト・AI エージェント向け, 0.6.18）

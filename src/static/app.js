@@ -194,7 +194,7 @@ async function init() {
         DiffReviewManager.refresh();
         // 0.6.18: the screen uses the CSS the file asks for (same rule as
         // `mdv pdf`) unless the Style panel overrides it.
-        PdfStyleManager.syncDocStyle(state.tabs[state.activeTabIndex]);
+        state.docStyleReady = PdfStyleManager.syncDocStyle(state.tabs[state.activeTabIndex]);
     };
     // Closing the LAST tab takes ContentRenderer.showWelcome() without
     // ever calling renderActive(), which would leave a stale diff bar
