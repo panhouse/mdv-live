@@ -208,7 +208,8 @@ describe('presenterSaveRouting — handleSaverHere (re-pin + resend)', () => {
 
 describe('presenterSaveRouting — ack timeout -> failover', () => {
   it('un-pins and re-broadcasts find-saver for the same edit when the saver never acks', async () => {
-    const { router, sent } = makeRouter();
+    // find-saver の待ちを長くして、ack の時間切れだけを見る（20ms 同士だと遅い CI で両方切れて pendingSave が消えた）
+    const { router, sent } = makeRouter({ findSaverTimeoutMs: 10000 });
     router.pinFromSlides({ prevDeckPath: '', path: 'a.md', sourceWindowId: 'w1' });
     router.sendEditNote({ path: 'a.md', slideIndex: 3, note: 'x', etag: 'e1' });
     assert.equal(router._debugState().saverWindowId, 'w1');
@@ -223,7 +224,7 @@ describe('presenterSaveRouting — ack timeout -> failover', () => {
   });
 
   it('resending after failover uses a fresh requestId', async () => {
-    const { router } = makeRouter();
+    const { router } = makeRouter({ findSaverTimeoutMs: 10000 });
     router.pinFromSlides({ prevDeckPath: '', path: 'a.md', sourceWindowId: 'w1' });
     router.sendEditNote({ path: 'a.md', slideIndex: 0, note: 'x', etag: 'e1' });
     await sleep(ACK_MS * 2); // ack times out -> failOver -> pendingSave queued

@@ -51,21 +51,22 @@ const VIEWER_OPTIONS = {
  */
 function showHelp() {
   console.log(`
-MDV - Markdown Viewer with file tree + live preview + Marp support
-
-Usage: mdv [options] [path]
-       mdv convert <file.md> [-o file.pdf] [--style <preset|file.css>] [--json]
-       mdv convert --list-styles [--json]   List CSS presets (name, css, paired pdf-options)
+MDV - Markdown Viewer: show Markdown with a style, make a PDF of it, browse a file tree
 
 For scripts / AI agents (one line out, --json for a JSON line):
        AI agents: read this guide first → ${fileURLToPath(new URL('../../docs/agent.md', import.meta.url))}
-       mdv show <file> [--heading <text>] [--style <name>] [--open|--popout] [--json]
+
+Usage: mdv show <file.md> [--heading <text>] [--style <name>] [--open|--popout] [--json]
                                                      Show the file (see mdv show -h)
-       mdv pdf <file> [--style <name>] [-o out.pdf] [--json]   PDF with the file's style
-       mdv styles [--json]                           The styles --style accepts
+       mdv pdf <file.md> [--style <name>] [-o out.pdf] [--json]   PDF with the file's style
        mdv style <file.md|folder> [<style>|--unset] [--json]
                                                      The style it gets and why / choose it (see mdv style -h)
-       mdv styles new <name> --from <style> [--json] Copy a style to edit (see mdv styles -h)
+       mdv styles [--json]                           The styles --style accepts
+       mdv styles new <name> --from <style> [--label <word>] [--json]
+                                                     Copy a style to edit (see mdv styles -h)
+       mdv [options] [path]                          File-tree viewer with live preview
+       mdv convert <file.md> [-o file.pdf] [--style <preset|file.css>] [--json]
+                                                     PDF with only the CSS you give (no remembered style)
 
 Arguments:
   path                Directory or file path to view (default: current directory)
@@ -86,19 +87,19 @@ Other:
 
 Config file:
   mdv.config.json in the served directory can set port/depth/open/css/pdfOptions.
-  Precedence: CLI flags > mdv.config.json > built-in defaults.
+  port/depth/open: CLI flags > mdv.config.json > built-in defaults.
+  Style (screen, mdv pdf): front matter css: > remembered (mdv style / --style) > mdv.config.json > default.
 
-Examples:
-  mdv                          Start viewer in current directory
-  mdv /path/to/dir             Start viewer in specified directory
-  mdv README.md                Open specific file
-  mdv convert s.md --style report --json   Markdown to PDF with a preset, JSON result
-  mdv style 提案.md --json                 The style the file gets and why
-  mdv style 提案.md 提案書 --json          Choose its style (screen and PDF)
-  mdv style 02_議事録 minutes --json       Default style for every .md in the folder
-  mdv -p 3000                  Start on port 3000
-  mdv -l                       List running servers
-  mdv -k -a                    Stop all servers
+Examples (they work right after install: only the style "default" exists until you make one):
+  mdv show notes.md --open --json            Show notes.md in the show window
+  mdv show notes.md --heading Summary --popout --json
+                                             Only that section, in its own window
+  mdv style notes.md --json                  The style it gets and why
+  mdv styles new proposal --from default --label Proposal --json
+                                             Make a style "proposal" (edit the css it returns)
+  mdv style notes.md proposal --json         Choose it for notes.md (screen and PDF)
+  mdv pdf notes.md -o notes.pdf --json       PDF with that style
+  mdv -l                                     List running servers
 `);
 }
 

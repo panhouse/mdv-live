@@ -1,6 +1,6 @@
 {
   "name": "mdv-live",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Markdown Viewer - File tree + Live preview + Marp support + Hot reload + change-review surface (full-text search, diff highlighting, unread tracking)",
   "main": "src/server.js",
   "bin": {
@@ -31,7 +31,7 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.12.0"
   },
   "repository": {
     "type": "git",
@@ -74,5 +74,9 @@
     "eslint": "^10.6.0",
     "html2pdf.js": "^0.14.0",
     "mermaid": "^11.15.0"
+  },
+  "overrides": {
+    "puppeteer-core": "^26.1.0",
+    "katex": "^0.19.1"
   }
 }
