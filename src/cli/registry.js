@@ -132,7 +132,7 @@ export async function findAvailablePort(startPort, maxRetries = 100) {
  *
  * @param {{rootDir: string, initialFile: string|null, port: number, depth: number, openBrowser: boolean}} options
  */
-async function startViewer({ rootDir, initialFile, port: startPort, depth, openBrowser, pdfStyleDefaults }) {
+async function startViewer({ rootDir, initialFile, port: startPort, depth, openBrowser }) {
   const port = await findAvailablePort(startPort);
   if (!port) {
     throw new UsageError('Error: 利用可能なポートが見つかりませんでした');
@@ -142,7 +142,7 @@ async function startViewer({ rootDir, initialFile, port: startPort, depth, openB
     console.log(`ポート ${startPort} は使用中のため、${port} で起動します`);
   }
 
-  const mdv = createMdvServer({ rootDir, port, depth, pdfStyleDefaults });
+  const mdv = createMdvServer({ rootDir, port, depth });
   await mdv.start();
 
   const url = initialFile
@@ -201,14 +201,9 @@ async function runViewer({ values, positionals }) {
       ? config.open
       : true;
 
-  // mdv.config.json の css/pdfOptions は Web UI の Style パネルの初期値に
-  // なる（rootDir 相対の生の値を渡す。ユーザーがパネルで明示設定した値=
-  // localStorage が常に優先される）。
-  const pdfStyleDefaults = {};
-  if (config.cssRaw) pdfStyleDefaults.css = config.cssRaw;
-  if (config.pdfOptionsRaw) pdfStyleDefaults.pdfOptions = config.pdfOptionsRaw;
-
-  await startViewer({ rootDir, initialFile, port, depth, openBrowser, pdfStyleDefaults });
+  // mdv.config.json の css/pdfOptions は画面が GET /api/doc-style で
+  // 文書ごとに引く（src/styles/autoStyle.js・`mdv pdf` と同じ規則）。
+  await startViewer({ rootDir, initialFile, port, depth, openBrowser });
   return undefined;
 }
 

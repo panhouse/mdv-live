@@ -11,8 +11,6 @@ export const STORAGE_KEYS = {
     // before first paint, ahead of any <script type="module">.
     THEME: 'mdv-theme',
     SIDEBAR_WIDTH: 'mdv-sidebar-width',
-    PDF_STYLE_PATH: 'mdv-pdf-style-path',
-    PDF_OPTIONS_PATH: 'mdv-pdf-options-path',
     NOTES_ROW_PX: 'mdv-notes-row-px',
     NOTES_STALE_BACKUP: 'mdv-notes-stale-backup',
     // Diff review (modules/diffReview.js — change-tracking bar/highlights,

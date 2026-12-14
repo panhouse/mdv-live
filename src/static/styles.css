@@ -406,8 +406,6 @@ body.present-mode .toolbar,
 body.present-mode .resize-handle,
 body.present-mode #tabBar,
 body.present-mode #editToggle,
-body.present-mode #pdfStyleToggle,
-body.present-mode #pdfStylePanel,
 body.present-mode #reviewModeToggle,
 body.present-mode #diffToggleBtn,
 body.present-mode #diffConfirmBtn,
@@ -446,40 +444,6 @@ body.present-mode .markdown-body pre.present-code-scroll::-webkit-scrollbar { he
 body.present-mode .markdown-body pre.present-code-scroll::-webkit-scrollbar-thumb {
     background: var(--scrollbar-hover);
     border-radius: 5px;
-}
-
-.pdf-style-panel {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 16px;
-    border-bottom: 1px solid var(--border);
-    background: var(--bg-secondary);
-}
-
-.pdf-style-panel label {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    color: var(--text-secondary);
-    font-size: 12px;
-}
-
-.pdf-style-panel input {
-    width: min(34vw, 360px);
-    min-width: 160px;
-    padding: 6px 8px;
-    background: var(--bg-primary);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    color: var(--text-primary);
-    font-size: 12px;
-}
-
-.pdf-style-panel input:focus {
-    border-color: var(--accent);
-    outline: none;
 }
 
 .status {
@@ -1322,7 +1286,7 @@ li.diff-removed-inline { list-style: none; }
         padding: 0 !important;
     }
 
-    .sidebar, .resize-handle, .toolbar, .tab-bar, .pdf-style-panel, .block-popout-btn, .section-popout-btn {
+    .sidebar, .resize-handle, .toolbar, .tab-bar, .block-popout-btn, .section-popout-btn {
         display: none !important;
     }
 
