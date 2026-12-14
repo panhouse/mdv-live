@@ -70,7 +70,9 @@ function setupApiRoutes(app, options) {
       serverId: app.locals.serverId,
       // 0.6.43: the file watcher's first scan is done (a write before it is
       // never reported) — `mdv show` waits for this on a server it started
-      watching: app.locals.watching === true
+      watching: app.locals.watching === true,
+      // 0.6.45: how deep the watcher looks — `mdv show` does not call a file below it watchReady
+      depth: app.locals.depth
     });
   });
 
@@ -97,6 +99,7 @@ export function createMdvServer(options) {
   const server = createServer(app);
 
   app.locals.rootDir = path.resolve(rootDir);
+  app.locals.depth = depth;
   // 0.6.33: the served folder's fingerprint. Sent to every window when it
   // connects (src/websocket.js); a window that was showing another folder's
   // file stops instead of loading this folder's file of the same name (the

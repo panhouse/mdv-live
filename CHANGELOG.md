@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.6.45
+
+- 0.7.0 の前の最後の点検（Astra）の5件を、公開版と同じ動きに戻すか仕掛けを外して直した。NFC と NFD の名前を同じファイルと見て照らすのを macOS だけにした（ほかの OS では別のファイルなので、別のファイルの中身が画面に届いていた。0.6.37 と同じ完全一致に戻す）。`mdv show` が立てたサーバーの見張りの準備を待つ間に、そのポートが別のサーバー（`serverId` が違う）に替わったら、表示を頼まず `SERVER_CHANGED` で失敗する（別の案件を出して `shown:true` を返していた）。`mdv pdf --style … --pdf-options <案件の外>` の `OUTSIDE_PROJECT` を、スタイルを覚える前に判定する（拒否したのに `.mdv/state.json` を書き換えていた）。見張りの深さ（`depth`）より下の md には `watchReady:false` と `watchReason:"depth"` を返す（見張っていないのに `true` を返していた。`/api/info` が `depth` を言う）。HTML の属性の値の中の `<h1>` を見出しと数えない（`--block` が `BLOCK_NOT_FOUND` になっていた）。
+
 ## 0.6.44
 
 - 空きポートの判定を、127.0.0.1 と全部の宛先の両方で listen できる時だけ「空き」にした。macOS では、別のプロセスが全部の宛先で持っているポートでも 127.0.0.1 の listen が通り、判定の試験が Mac でだけ落ちていた。

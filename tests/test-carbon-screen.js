@@ -43,7 +43,8 @@ describe('5. a box diagram is not wrapped as a tree', () => {
   });
 });
 
-describe('6. an NFD file name follows its edits in a window that watches it as NFC', () => {
+// 0.6.45: macOS only — elsewhere NFC and NFD are two files (tests/test-pre-070-last.js 1)
+describe('6. an NFD file name follows its edits in a window that watches it as NFC', { skip: process.platform !== 'darwin' }, () => {
   const NAME = 'データ.md';
   let ctx;
   before(async () => {

@@ -172,9 +172,12 @@ export function setupWebSocket(server, { serverId = null } = {}) {
   // name with a dakuten as the app wrote it (NFD from Finder, a browser's
   // save, Slack), the watcher reports it so, and `mdv show` watches it NFC.
   // The update carries the path as that window wrote it.
+  // 0.6.45: on macOS only — elsewhere the two forms are two files (another
+  // file's text was sent to the window); there the exact path, as 0.6.37.
   const watchedAs = (watches, filePath) => {
     if (!watches) return null;
     if (watches.has(filePath)) return filePath;
+    if (process.platform !== 'darwin') return null;
     const nfc = filePath.normalize('NFC');
     for (const w of watches) if (w.normalize('NFC') === nfc) return w;
     return null;
