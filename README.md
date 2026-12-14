@@ -215,7 +215,7 @@ mdv convert doc.md --style onepager --json
 
 ### スタイルを決めるのは Claude Code（AI エージェント）
 
-人は CSS のパスを画面に入れません。スタイルは次の3つで決まり、画面と `mdv pdf` が同じ物を使います（細目は [`docs/agent.md`](docs/agent.md)）。
+人は CSS のパスを画面に入れません（0.6.27 で Style ボタンと欄をなくしました）。スタイルは次の3つで決まり、画面・画面の PDF ボタン・`mdv pdf` が同じ物を使います（細目は [`docs/agent.md`](docs/agent.md)）。
 
 - **ファイルごと**：`mdv style <file> <名前>`（`mdv show`／`mdv pdf` の `--style <名前>` でも同じ）。案件フォルダの `.mdv/state.json` に覚える（md は書き換えない）。
 - **案件の既定**：`mdv style <フォルダ> <名前>`＝そのフォルダの `mdv.config.json` の `css` に書く（下の Config File）。
