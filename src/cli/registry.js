@@ -121,12 +121,21 @@ export async function isPortAvailable(port) {
  * @param {number} port
  * @returns {Promise<string>}
  */
-export function portStatus(port) {
+export async function portStatus(port) {
+  // 0.6.44: probe BIND_HOST and the wildcard. macOS lets a listen on
+  // 127.0.0.1 pass while another process holds the port on [::]/0.0.0.0
+  // (and the reverse), so a port is 'free' only when both listens pass.
+  const onHost = await probeListen(port, BIND_HOST);
+  if (onHost !== 'free') return onHost;
+  return probeListen(port, undefined);
+}
+
+function probeListen(port, host) {
   return new Promise((resolve) => {
     const server = createNetServer();
     server.once('error', (err) => resolve(err.code || 'ERROR'));
     server.once('listening', () => server.close(() => resolve('free')));
-    server.listen(port, BIND_HOST);
+    server.listen(port, host);
   });
 }
 

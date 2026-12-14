@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.6.44
+
+- 空きポートの判定を、127.0.0.1 と全部の宛先の両方で listen できる時だけ「空き」にした。macOS では、別のプロセスが全部の宛先で持っているポートでも 127.0.0.1 の listen が通り、判定の試験が Mac でだけ落ちていた。
+
 ## [0.6.43] - 2026-12-15
 
 ### Fixed
