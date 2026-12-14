@@ -96,18 +96,71 @@ describe('cli/serverRegistry: listServers', () => {
 });
 
 describe('cli/serverRegistry: killServers', () => {
-  it('kill happy path: valid target PID, kill() succeeds -> exit 0', () => {
+  /** Fake lsof/ps where the given PIDs are listening mdv servers. */
+  function mdvServersExec(...pids) {
+    return (command) => {
+      if (command.startsWith('lsof')) {
+        return pids.map((pid, i) => lsofLine(pid, 8642 + i)).join('\n');
+      }
+      return 'node /opt/homebrew/bin/mdv';
+    };
+  }
+
+  it('kill happy path: target PID is a listed mdv server, kill() succeeds -> exit 0', () => {
     let killedWith;
-    const code = killServers('555', false, { kill: (pid) => { killedWith = pid; } });
+    const code = killServers('555', false, {
+      exec: mdvServersExec(555),
+      kill: (pid) => { killedWith = pid; },
+    });
     assert.strictEqual(code, 0);
     assert.strictEqual(killedWith, 555);
   });
 
-  it('kill not-found path: valid target PID, kill() throws (no such process) -> exit 1', () => {
+  it('kill not-found path: target PID is a listed mdv server, kill() throws (no such process) -> exit 1', () => {
     const code = killServers('999', false, {
+      exec: mdvServersExec(999),
       kill: () => { throw Object.assign(new Error('no such process'), { code: 'ESRCH' }); },
     });
     assert.strictEqual(code, 1);
+  });
+
+  it('refuses a target PID that is not an mdv server (not in `mdv -l`) without calling kill()', () => {
+    let called = false;
+    let printed;
+    withCapturedConsole((lines) => {
+      const code = killServers('777', false, {
+        exec: mdvServersExec(555, 556),
+        kill: () => { called = true; },
+      });
+      printed = lines.join('\n');
+      assert.strictEqual(code, 1);
+    });
+    assert.strictEqual(called, false);
+    assert.match(printed, /777/);
+    assert.match(printed, /MDVサーバーではない/);
+  });
+
+  it('refuses a target PID when no mdv server is running without calling kill()', () => {
+    let called = false;
+    const code = killServers('555', false, {
+      exec: () => '',
+      kill: () => { called = true; },
+    });
+    assert.strictEqual(code, 1);
+    assert.strictEqual(called, false);
+  });
+
+  it('refuses a target PID that listens but whose command is not mdv without calling kill()', () => {
+    let called = false;
+    const code = killServers('2222', false, {
+      exec: (command) => {
+        if (command.startsWith('lsof')) return lsofLine(2222, 3000);
+        return 'node some-other-unrelated-process';
+      },
+      kill: () => { called = true; },
+    });
+    assert.strictEqual(code, 1);
+    assert.strictEqual(called, false);
   });
 
   it('rejects a non-numeric target PID without calling kill()', () => {

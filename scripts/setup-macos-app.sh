@@ -7,9 +7,20 @@ set -e
 # package.json のバージョンを実行時に取得（ハードコードすると 0.5.22 稼働中に
 # 0.3.1 表示のような乖離が起きる。スクリプト自身の場所からリポジトリルートを
 # 特定するので、どのディレクトリから呼んでも(npm run setup-macos 経由でも
-# bash scripts/setup-macos-app.sh 直接でも)壊れない）
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# bash scripts/setup-macos-app.sh 直接でも)壊れない）。
+# README の `curl ... | bash` のようにパイプで流すと BASH_SOURCE[0] が空で
+# スクリプトの場所が無いので、npm で入れた mdv-live（npm root -g）を使う。
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+else
+    REPO_ROOT="$(npm root -g 2>/dev/null)/mdv-live"
+fi
+if [ ! -f "$REPO_ROOT/package.json" ]; then
+    echo "Error: mdv-live not found ($REPO_ROOT)."
+    echo "Please install mdv first: npm install -g mdv-live"
+    exit 1
+fi
 MDV_VERSION="$(node -p "require('$REPO_ROOT/package.json').version")"
 
 echo "=== MDV macOS App Setup ==="
