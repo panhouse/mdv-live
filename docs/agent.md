@@ -19,6 +19,7 @@ mdv（npm の `mdv-live`）は、エージェントが書いた Markdown を、�
    - `<名前>`：`mdv styles --json` の `styles` の `name`・`label`（例 `提案書`）・`aliases` のどれか、既定は `default`（`標準`）。`undecided` の時は、返った `styleCandidates`（案件の `styles/` の CSS のパス。その案件向けに調整した物）を1つ、そのまま渡してもよい。
    - `effective:false` で `styleReason:"front-matter"`＝md の前文の `css:` が勝っている。頼まれたスタイル替えなら、その `css:` の行を Edit で消して 1 からやり直す。`marp:true`＝Marp のスライドで、スライド自身のテーマが使われる（スタイルは決めなくてよい）。
 3. `mdv show <md> --open --json` で見せる。成功の印は `shown:true` で、`styleReason` が `undecided` でない事。**`shown:true` を見てから「出しました」と言う。**
+   - サーバーを新しく立てた時だけ `watchReady` が付く。`true`＝ファイルの見張りの準備ができてから返った（この後の md の直しは画面に届く）。`false`＝大きなフォルダで 10 秒以内に準備が終わらなかった＝その間の md の直しは画面に届かない事がある＝直す前に `http://localhost:<server.port>/api/info` の `watching` が `true` になるのを待つ。
 
 PDF は 1・2 の後に `mdv pdf <md> [-o <out.pdf>] --json`（成功の印 `ok:true`・`fresh:true`）。
 

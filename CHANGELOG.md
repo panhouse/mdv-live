@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.43] - 2026-12-15
+
+### Fixed
+
+- `mdv show` でサーバーを新しく立てた直後に md を直すと、その直しが画面に届かない事があった（遅れでなく失われる。AI が「見せてすぐ直す」時の穴）→ サーバーの `/api/info` がファイルの見張りの最初の走査の終わりを `watching` で言い、`mdv show` はサーバーを新しく立てた時だけ、それが `true` になるまで最大 10 秒待ってから返す。JSON に `watchReady`（`true`／10 秒で終わらなければ `false`）を入れる。動いているサーバーを使う時は待たない。サーバーの起動（listen）は待たせない（大きなフォルダでは走査に数分かかる）。同じ原因で GitHub Actions の「Unit / API tests」が 0.6.35 からほぼ毎回赤だった（試験がサーバーを立てた直後、走査の前に md を書いていた）→ `createMdvServer()` が走査の終わりを `watching`（Promise）で返し、試験のサーバー（`tests/helpers/server.js`）はそれを待つ。同じ赤は 0.6.34 でも出る＝0.6.35 のスタイルの見張りが md の更新を奪っているのではない。
+
 ## [0.6.42] - 2026-12-14
 
 ### Fixed
@@ -22,12 +28,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - 通常画面・見せる画面・別ウィンドウで、本文の `<style>`、`@layer` などの宣言直後の規則、固定配置が文書の枠を越えて操作や警告を隠す問題を修正。画面では `@import` を除き、PDF の処理は維持。`mdv styles new --from` でも `標準` と CSS パスを使えるようにし、`mdv --help` から CSS 編集時の注意をまとめた同梱ガイドへ案内する。
-
-## [0.6.38] - 2026-12-14
-
-### Fixed
-
-- GitHub Actions の「Unit / API tests」が 0.6.35 から main でほぼ毎回赤だった（`file_update` と `files_changed` の試験が時間切れ）→ 原因は、試験がサーバーを立てた直後、ファイルの見張り（chokidar）が最初の走査を終える前に md を書いていた事。走査の前の書き込みは後から届く事が無い（遅れでなく失われる）ため、待つ秒を延ばしても直らない。`createMdvServer()` が見張りの走査の終わりを `watching`（Promise）で返し、試験のサーバー（`tests/helpers/server.js`）は起動の後にそれを待つ。サーバーの起動（listen）は待たせない（大きなフォルダでは走査に数分かかる）。同じ赤は 0.6.34 でも出る＝0.6.35 のスタイルの見張りが md の更新を奪っているのではない。
 
 ## [0.6.37] - 2026-12-14
 
