@@ -105,7 +105,7 @@ test('present view: the file list is never fetched — not in the DOM, not on th
   expect(page.url()).toContain('view=present');
 });
 
-test('present view: the document is centred and wide; a wide code block is shown whole (not cut, no sideways scroll)', async ({ page }) => {
+test('present view: the document is centred at page width; a wide code block is shown whole (not cut, no sideways scroll)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`${server.baseURL}/?path=${encodeURIComponent(FILE)}&view=present`);
   const pre = page.locator('#content pre', { hasText: '【終わり】' });
@@ -128,7 +128,10 @@ test('present view: the document is centred and wide; a wide code block is shown
   const left = box.x - content.x;
   const right = content.x + content.width - (box.x + box.width);
   expect(Math.abs(left - right)).toBeLessThan(24); // centred
-  expect(box.width).toBeGreaterThan(1000); // uses the window's width
+  // 0.6.35: a page, not the whole monitor — about 46em of 18px text
+  // (tests/e2e/30-present-exec-look.spec.js), never narrowed by the style
+  expect(box.width).toBeGreaterThan(46 * 18 - 2);
+  expect(box.width).toBeLessThanOrEqual(46 * 18 + 1);
 });
 
 test('an ordinary window is unchanged (file list shown)', async ({ page }) => {

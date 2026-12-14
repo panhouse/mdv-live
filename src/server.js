@@ -4,6 +4,8 @@
  */
 
 import express from 'express';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import { createServer } from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -32,6 +34,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STATIC_DIR = path.join(__dirname, 'static');
 const VERSION = getVersion();
 
+/** The served folder's fingerprint (its real path, hashed — never the path itself). */
+function serverIdFor(rootDir) {
+  let real = rootDir;
+  try { real = fs.realpathSync(rootDir); } catch { /* not there yet: the resolved path */ }
+  return createHash('sha256').update(real.normalize('NFC')).digest('hex').slice(0, 16);
+}
+
 /**
  * Setup API routes for the Express app
  * @param {express.Application} app - Express application instance
@@ -56,7 +65,9 @@ function setupApiRoutes(app, options) {
       features: ['show-reply', 'doc-style'],
       // 0.6.31: where this server finds named styles — `mdv show` warns
       // when it reuses a server that looks elsewhere than the CLI does
-      styleDirs: presetDirs()
+      styleDirs: presetDirs(),
+      // 0.6.33: which folder this server is (the windows' guard, src/websocket.js)
+      serverId: app.locals.serverId
     });
   });
 
@@ -83,6 +94,12 @@ export function createMdvServer(options) {
   const server = createServer(app);
 
   app.locals.rootDir = path.resolve(rootDir);
+  // 0.6.33: the served folder's fingerprint. Sent to every window when it
+  // connects (src/websocket.js); a window that was showing another folder's
+  // file stops instead of loading this folder's file of the same name (the
+  // same port reused by `mdv B` after `mdv A` ended). The same folder
+  // restarted keeps its id, so a restart does not stop the windows.
+  app.locals.serverId = serverIdFor(app.locals.rootDir);
   // Change-tracking backend (0.6.3): one journal instance for the whole
   // server. src/api/diff.js reads/records against it per-request;
   // src/watcher.js records a snapshot on every filesystem change (wired
@@ -126,7 +143,7 @@ export function createMdvServer(options) {
     res.sendFile(path.join(STATIC_DIR, 'index.html'));
   });
 
-  const wss = setupWebSocket(server);
+  const wss = setupWebSocket(server, { serverId: app.locals.serverId });
   const watcher = setupWatcher(app.locals.rootDir, wss, { depth, journal: app.locals.changeJournal });
 
   // 0.6.29: open windows follow a style change (.mdv/state.json,
@@ -160,8 +177,12 @@ export function createMdvServer(options) {
     return new Promise((resolve) => {
       watcher.close();
       styleWatcher.close();
+      // 0.6.33: an open window must not keep the port (ws leaves clients of
+      // an attached server open, and server.close waits for them).
+      wss.clients.forEach((client) => client.terminate());
       wss.close();
       server.close(resolve);
+      server.closeAllConnections();
     });
   }
 

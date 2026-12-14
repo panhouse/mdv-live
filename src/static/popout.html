@@ -61,6 +61,8 @@
         import { fitCodeBlocks } from '/static/lib/codeFit.js';
         import { keepPlace } from '/static/lib/scrollAnchor.js';
         import { HLJS_THEMES, MERMAID_THEMES } from '/static/modules/constants.js';
+        import { createServerIdentity, SERVER_CHANGED_TEXT } from '/static/lib/serverIdentity.js';
+        import { guardSharedLink } from '/static/lib/linkGuard.js';
 
         const query = parsePopoutQuery(location.search);
         const path = query.path;
@@ -218,12 +220,34 @@
             await show(data.content);
         }
 
+        // 0.6.33: a link never takes this window to another file of this
+        // server (relative, /…, http://localhost:<port>/…); another site
+        // opens in a new tab (lib/linkGuard.js).
+        const guardLink = (e) => guardSharedLink(e, location.href);
+        body.addEventListener('click', guardLink);
+        body.addEventListener('auxclick', guardLink);
+
+        // 0.6.33: which server this window shows (lib/serverIdentity.js). The
+        // first id is learned before anything is loaded; after a reconnect,
+        // another id = another folder's server on this port → stop here
+        // (keep the part on screen, load nothing, say so).
+        const identity = createServerIdentity();
+        let stopped = false;
+        function stop() {
+            stopped = true;
+            warning.textContent = SERVER_CHANGED_TEXT;
+            warning.classList.add('on');
+            if (ws) { ws.onclose = null; ws.close(); }
+        }
+
         let retry = 0;
         function connect() {
+            if (stopped) return;
             const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
             ws = new WebSocket(`${protocol}//${location.host}/ws`);
-            ws.onopen = () => {
-                retry = 0;
+            ws.onopen = () => { retry = 0; };
+            // After the server said who it is
+            const onVerified = () => {
                 ws.send(JSON.stringify({ type: 'watch', path }));
                 // Anything written while we were disconnected; announce
                 // after the first render so the server knows what is shown.
@@ -232,8 +256,14 @@
                 });
             };
             ws.onmessage = async (event) => {
+                if (stopped) return;
                 let data;
                 try { data = JSON.parse(event.data); } catch { return; }
+                if (data.type === 'server') {
+                    if (identity.learn(data.id) === 'changed') stop();
+                    else onVerified();
+                    return;
+                }
                 if (data.type === 'file_update' && data.path === path && typeof data.content === 'string') {
                     loadDocStyle();
                     show(data.content);
@@ -259,7 +289,11 @@
             };
         }
 
-        connect();
+        // The server the page came from (before the socket: a port reused
+        // between loading this page and connecting must not be learned).
+        fetch('/api/info').then((r) => r.json()).then((info) => identity.learn(info.serverId))
+            .catch((e) => console.error('server info error:', e))
+            .finally(connect);
     </script>
 </body>
 </html>

@@ -19,9 +19,10 @@ function isClientReady(client) {
 /**
  * Setup WebSocket server
  * @param {http.Server} server - HTTP server instance
+ * @param {{serverId?: string|null}} [options] - sent as {type:'server', id} on connect
  * @returns {WebSocketServer} WebSocket server instance
  */
-export function setupWebSocket(server) {
+export function setupWebSocket(server, { serverId = null } = {}) {
   const wss = new WebSocketServer({ server, maxPayload: WS_MAX_PAYLOAD });
   const clientWatches = new Map();
   // 0.6.18 (`mdv show`): main viewer windows announce themselves with
@@ -46,6 +47,9 @@ export function setupWebSocket(server) {
 
   wss.on('connection', (ws) => {
     clientWatches.set(ws, new Set());
+    // 0.6.33: first thing a window hears — which server it reached
+    // (src/server.js serverIdFor). It loads nothing before this.
+    if (serverId) ws.send(JSON.stringify({ type: 'server', id: serverId }));
 
     ws.on('message', (data) => {
       try {
