@@ -19,7 +19,7 @@ import path from 'node:path';
 import { isMarp } from '../rendering/markdown.js';
 import { atomicWrite } from '../utils/atomicWrite.js';
 import { withLock } from '../concurrency/pathLock.js';
-import { projectRoot, resolveAutoStyle } from './autoStyle.js';
+import { checkSameProject, projectRoot, resolveAutoStyle } from './autoStyle.js';
 import { findPreset, isDefaultStyle, looksLikePresetName, pairedPdfOptions, presetDirs } from './presetDirs.js';
 
 const toPosix = (p) => p.split(path.sep).join('/');
@@ -46,7 +46,10 @@ const isLink = (p) => { try { return fs.lstatSync(p).isSymbolicLink(); } catch {
  * is another project — never written through. (Read is fine: it shows
  * what that project remembers.) Code OUTSIDE_PROJECT, like `mdv style <folder>`.
  */
-function refuseLinkedProject(root) {
+function refuseLinkedProject(root, mdPath, opts) {
+  // 0.6.40: nor a file whose path only passes through a link into another
+  // project (A/link_B/doc.md, B_link/sub/doc.md)
+  checkSameProject(mdPath, opts);
   if (!isLink(root)) return;
   const err = new Error(`the project folder is a symbolic link to another folder (nothing was written): ${root}`);
   err.code = 'OUTSIDE_PROJECT';
@@ -61,7 +64,7 @@ function refuseLinkedProject(root) {
  * asks this first with the path it was given.
  */
 export function checkRememberWritable(mdPath, opts = {}) {
-  refuseLinkedProject(memoryLocation(mdPath, opts).root);
+  refuseLinkedProject(memoryLocation(mdPath, opts).root, mdPath, opts);
 }
 
 /** The state file's object; {} if there is none. 0.6.20: a broken one throws — never read as empty and overwritten. */
@@ -154,7 +157,7 @@ function memoryValue(chosen, root) {
 /** Remember `chosen` (from resolveStyleOption) for `mdPath`. The .md is never touched. */
 export async function rememberStyle(mdPath, chosen, opts = {}) {
   const { root, file, key } = memoryLocation(mdPath, opts);
-  refuseLinkedProject(root);
+  refuseLinkedProject(root, mdPath, opts);
   const value = memoryValue(chosen, root);
   await withLock(file, async () => {
     const state = readState(file);
@@ -172,7 +175,7 @@ export async function rememberStyle(mdPath, chosen, opts = {}) {
  */
 export async function forgetStyle(mdPath, opts = {}) {
   const { root, file, key } = memoryLocation(mdPath, opts);
-  refuseLinkedProject(root);
+  refuseLinkedProject(root, mdPath, opts);
   return withLock(file, async () => {
     const state = readState(file);
     const styles = state.styles || null;

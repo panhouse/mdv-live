@@ -12,6 +12,7 @@
  *   invoking the real marp-cli / md-to-pdf binaries.
  */
 
+import { realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -19,7 +20,7 @@ import { isMarp } from '../rendering/markdown.js';
 import { exportMarkdownPdf, exportMarpPdf } from '../services/pdf.js';
 import { PRESETS, resolvePdfOptions, resolveStyle } from '../styles/index.js';
 import { findPreset, listPresets, looksLikePresetName, presetDirs, styleChoices } from '../styles/presetDirs.js';
-import { resolveAutoStyle } from '../styles/autoStyle.js';
+import { checkSameProject, projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
 import { rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
 import { loadConfig } from './config.js';
 import { UsageError } from './errors.js';
@@ -329,6 +330,11 @@ export async function runConvert({ values, positionals = [] }, { auto = false, h
     const abs = path.resolve(input);
     const picked = await pdfStyleFor(abs, values.style || values.css);
     if (!picked.ok) return styleFailure(values.json, picked.code, picked.error, { input: abs, ...picked.extra });
+    // 0.6.40: --pdf-options follows the CSS rule too — inside the file's
+    // project or a style folder (not another customer's header/footer)
+    if (values['pdf-options'] && !insideReal(values['pdf-options'], [projectRoot(path.dirname(abs)), ...presetDirs()])) {
+      return styleFailure(values.json, 'OUTSIDE_PROJECT', `pdf-options outside the project (nothing was written): ${values['pdf-options']}`, { input: abs, ...picked.extra });
+    }
     styleArg = picked.css || undefined;
     pdfOptionsPath = values['pdf-options'] || picked.pdfOptions || undefined;
     Object.assign(extra, picked.extra);
@@ -355,6 +361,11 @@ export async function runConvert({ values, positionals = [] }, { auto = false, h
  */
 export async function pdfStyleFor(abs, style, { home } = {}) {
   const homeOpt = home ? { home } : {};
+  // 0.6.40: not through a link into another project (its PDF was overwritten)
+  try { checkSameProject(abs, homeOpt); } catch (e) {
+    if (e.code !== 'OUTSIDE_PROJECT') throw e;
+    return { ok: false, code: e.code, error: e.message, extra: {} };
+  }
   let content;
   try {
     content = await fs.readFile(abs, 'utf-8');
@@ -394,6 +405,16 @@ export async function pdfStyleFor(abs, style, { home } = {}) {
     return { ok: false, code, error, extra };
   }
   return { ok: true, css: picked.css, pdfOptions: picked.pdfOptions, extra };
+}
+
+/** Is `file` (its real path) inside one of `roots` (real paths)? */
+function insideReal(file, roots) {
+  const real = (p) => { try { return realpathSync(p); } catch { return path.resolve(p); } };
+  const f = real(file);
+  return roots.some((root) => {
+    const rel = path.relative(real(root), f);
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  });
 }
 
 /** `mdv pdf` style failure: exit 2 with the presets to choose from. */

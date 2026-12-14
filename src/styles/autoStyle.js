@@ -74,14 +74,40 @@ function isDir(p) {
 function findProject(mdDir, home) {
   const start = path.resolve(mdDir);
   const projects = path.join(path.resolve(home), 'projects');
-  const rel = path.relative(projects, start);
-  if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
-    return { root: path.join(projects, rel.split(path.sep)[0]), bounded: true };
+  // 0.6.40: ~/projects may itself be a link (another volume) — a path
+  // already resolved (mdv show resolves the file first) is under its target
+  for (const base of new Set([projects, realpath(projects)])) {
+    const rel = path.relative(base, start);
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+      return { root: path.join(base, rel.split(path.sep)[0]), bounded: true };
+    }
   }
   for (let dir = start; dir !== path.dirname(dir) && dir !== path.resolve(home); dir = path.dirname(dir)) {
     if (fs.existsSync(path.join(dir, '.git'))) return { root: dir, bounded: true };
   }
   return { root: start, bounded: false };
+}
+
+/**
+ * 0.6.40: throws OUTSIDE_PROJECT when the folder of `mdPath` (as given,
+ * before links are resolved) really is in another project than the one its
+ * path names — a folder link inside project A to project B
+ * (A/link_B/doc.md), or a link from anywhere to a folder of a project
+ * (B_link/sub/doc.md). mdv style / show / pdf refuse it: they would write
+ * B's .mdv/state.json, serve all of B, or overwrite B's PDF (the server
+ * refuses such a link too). A linked .md file in a project's own folder
+ * keeps its 0.6.28 meaning (remembered in the project it is named in).
+ */
+export function checkSameProject(mdPath, { home = os.homedir() } = {}) {
+  const dir = path.dirname(path.resolve(mdPath));
+  const realDir = realpath(dir);
+  const named = findProject(dir, home);
+  const actual = findProject(realDir, home);
+  if (actual.bounded && realpath(named.root) !== actual.root) {
+    const err = new Error(`the file's folder is in another project, reached through a link (nothing was done): ${dir} → ${realDir}; use its own path`);
+    err.code = 'OUTSIDE_PROJECT';
+    throw err;
+  }
 }
 
 /** The project folder that bounds the search (see the module docstring). */
@@ -189,6 +215,11 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
     if (!picked.css) return picked;
     if (!picked.css.toLowerCase().endsWith('.css') || !insideAny(realpath(picked.css), allowed.map(realpath))) {
       return { css: null, pdfOptions: null, source: picked.source, code: 'STYLE_NOT_FOUND', error: `css outside the project: ${value}` };
+    }
+    // 0.6.40: and the paired pdf-options-<name>.json next to it (a link
+    // there pulled in another customer's header/footer)
+    if (picked.pdfOptions && !insideAny(realpath(picked.pdfOptions), allowed.map(realpath))) {
+      return { css: null, pdfOptions: null, source: picked.source, code: 'STYLE_NOT_FOUND', error: `pdf-options outside the project: ${picked.pdfOptions}` };
     }
     return picked;
   };

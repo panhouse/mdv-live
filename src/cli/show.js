@@ -46,7 +46,7 @@ import { DEFAULT_PORT } from '../config/constants.js';
 import { extractBlocks, extractHeadings } from '../rendering/headings.js';
 import { isMarp } from '../rendering/markdown.js';
 import { blockAnchor, matchHeading, popoutKey, popoutUrl, sectionAnchor } from '../static/lib/blockPopout.js';
-import { projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
+import { checkSameProject, projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
 import { checkRememberWritable, rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
 import { presetDirs, styleChoices } from '../styles/presetDirs.js';
 import { UsageError } from './errors.js';
@@ -374,6 +374,9 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
   }
 
   try {
+    // 0.6.40: a file reached through a link into another project is not
+    // shown (a server for all of that project used to start)
+    checkSameProject(positionals[0], deps.home ? { home: deps.home } : {});
     const content = fs.readFileSync(file, 'utf-8');
     const heading = values.heading ? resolveHeading(content, values.heading) : null;
     // 0.6.41: a section of a Marp deck is slides — the pop-out has no slide

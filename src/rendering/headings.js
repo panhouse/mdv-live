@@ -24,7 +24,49 @@ function inlineText(token) {
     .trim();
 }
 
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
+function decodeEntities(s) {
+  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
+    if (e[0] === '#') {
+      const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      try { return String.fromCodePoint(n); } catch { return m; }
+    }
+    return ENTITIES[e.toLowerCase()] ?? m;
+  });
+}
+
 /**
+ * 0.6.40: the <h1>..<h6> of an HTML block (a cover `<div><h1>提案書</h1></div>`)
+ * — the pop-out page (lib/blockPopout.js outline()) counts every heading in
+ * the DOM, so a path that skips them is never found there. Text = what
+ * textContent gives (tags dropped, entities decoded); comments are not headings.
+ */
+function htmlHeadings(html) {
+  const out = [];
+  const src = html.replace(/<!--[\s\S]*?-->/g, '');
+  for (const m of src.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi)) {
+    out.push({ level: Number(m[1]), text: decodeEntities(m[2].replace(/<[^>]*>/g, '')).trim() });
+  }
+  return out;
+}
+
+/** The headings token i opens, in order: a markdown heading, or an HTML block's (html: true). */
+function headingsAt(tokens, i) {
+  const t = tokens[i];
+  if (t.type === 'heading_open') return [{ level: Number(t.tag.slice(1)), text: inlineText(tokens[i + 1]), html: false }];
+  if (t.type === 'html_block') return htmlHeadings(t.content).map((h) => ({ ...h, html: true }));
+  return [];
+}
+
+function push(stack, h) {
+  while (stack.length && stack[stack.length - 1][0] >= h.level) stack.pop();
+  stack.push([h.level, h.text]);
+}
+
+/**
+ * The markdown headings (an HTML <h1> is not one: `--heading` never picks
+ * it). Their path counts the HTML headings above them too (0.6.40), as the
+ * pop-out page's outline does.
  * @returns {{level: number, text: string, path: [number, string][], slide: number}[]}
  *   slide = how many top-level `---` rules come before it (its Marp slide, 0-based)
  */
@@ -37,12 +79,10 @@ export function extractHeadings(content) {
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
     if (t.type === 'hr' && t.level === 0) slide++;
-    if (t.type !== 'heading_open') continue;
-    const level = Number(t.tag.slice(1));
-    const text = inlineText(tokens[i + 1]);
-    while (stack.length && stack[stack.length - 1][0] >= level) stack.pop();
-    stack.push([level, text]);
-    out.push({ level, text, path: stack.map((x) => [...x]), slide });
+    for (const h of headingsAt(tokens, i)) {
+      push(stack, h);
+      if (!h.html) out.push({ level: h.level, text: h.text, path: stack.map((x) => [...x]), slide });
+    }
   }
   return out;
 }
@@ -63,11 +103,10 @@ export function extractBlocks(content) {
   const flush = () => { section.forEach((b) => { b.count = section.length; }); section = []; };
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
-    if (t.type === 'heading_open') {
+    const hs = headingsAt(tokens, i);
+    if (hs.length) {
       flush();
-      const level = Number(t.tag.slice(1));
-      while (stack.length && stack[stack.length - 1][0] >= level) stack.pop();
-      stack.push([level, inlineText(tokens[i + 1])]);
+      hs.forEach((h) => push(stack, h));
     } else if ((t.type === 'fence' || t.type === 'code_block') && !/^mermaid\b/.test((t.info || '').trim())) {
       const text = t.content;
       const block = {
