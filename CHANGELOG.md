@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-15
+
+0.6.17（npm の前の公開版）からのまとめ。細目は下の 0.6.18〜0.6.45 の各項。
+
+- AI（Claude Code・Codex）が相手にスタイルつきの md を見せる道具に寄せた：`mdv show`（見せる画面・`--heading`／`--block` の別ウィンドウ・`--url-only`）、`mdv style`／`mdv styles`（前文・案件・既定の順でスタイルを決める）、`mdv pdf`。結果は `--json` で返す。
+- AI 向けの使い方を `docs/agent.md` に置き、`mdv --help` からその場所を出す。
+- 見せる画面の安全：別の案件・別のサーバーのファイルを出さない、接続先が変わったら書き込みを止める、Marp のスピーカーノートを相手に出さない。
+- md の CSS は文書の枠の中にだけ効く（本文の `<style>`・`@import`・`position:fixed` も含む）。
+- 案件の境：リンク越しに別の案件の設定・PDF・CSS を読み書きしない。
+- `mdv show` で立てたサーバーは、変更の見張りの準備ができてから返る（直後の書き換えが画面に届く）。
+
 ## 0.6.45
 
 - 0.7.0 の前の最後の点検（Astra）の5件を、公開版と同じ動きに戻すか仕掛けを外して直した。NFC と NFD の名前を同じファイルと見て照らすのを macOS だけにした（ほかの OS では別のファイルなので、別のファイルの中身が画面に届いていた。0.6.37 と同じ完全一致に戻す）。`mdv show` が立てたサーバーの見張りの準備を待つ間に、そのポートが別のサーバー（`serverId` が違う）に替わったら、表示を頼まず `SERVER_CHANGED` で失敗する（別の案件を出して `shown:true` を返していた）。`mdv pdf --style … --pdf-options <案件の外>` の `OUTSIDE_PROJECT` を、スタイルを覚える前に判定する（拒否したのに `.mdv/state.json` を書き換えていた）。見張りの深さ（`depth`）より下の md には `watchReady:false` と `watchReason:"depth"` を返す（見張っていないのに `true` を返していた。`/api/info` が `depth` を言う）。HTML の属性の値の中の `<h1>` を見出しと数えない（`--block` が `BLOCK_NOT_FOUND` になっていた）。
