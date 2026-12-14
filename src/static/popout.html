@@ -149,7 +149,7 @@
             warning.classList.remove('on');
             anchor = found.anchor;
             if (typeof found.text === 'string') lastText = found.text;
-            history.replaceState(null, '', popoutUrl(path, anchor));
+            history.replaceState(null, '', popoutUrl(path, anchor, query.sid));
             const newKey = popoutKey(path, anchor);
             if (newKey !== key) {
                 key = newKey;
@@ -232,6 +232,11 @@
         // another id = another folder's server on this port → stop here
         // (keep the part on screen, load nothing, say so).
         const identity = createServerIdentity();
+        // 0.6.37: a URL made for one server (`mdv show --popout --url-only`
+        // puts its id in `sid`) opened later — first load or reload — on the
+        // same port served by another folder: the first id is the URL's,
+        // so that server is "changed" before anything is loaded.
+        if (query.sid) identity.learn(query.sid);
         let stopped = false;
         function stop() {
             stopped = true;
@@ -291,7 +296,9 @@
 
         // The server the page came from (before the socket: a port reused
         // between loading this page and connecting must not be learned).
-        fetch('/api/info').then((r) => r.json()).then((info) => identity.learn(info.serverId))
+        fetch('/api/info').then((r) => r.json()).then((info) => {
+            if (identity.learn(info.serverId) === 'changed') stop();
+        })
             .catch((e) => console.error('server info error:', e))
             .finally(connect);
     </script>

@@ -38,7 +38,7 @@ import { checkStateFile, forgetStyle, rememberAndResolve, resolveStyleOption } f
 import { findPreset, pairedPdfOptions, presetDirs, styleChoices } from '../styles/presetDirs.js';
 import { atomicWrite } from '../utils/atomicWrite.js';
 import { withLock } from '../concurrency/pathLock.js';
-import { CONFIG_FILENAME, updateConfig } from './config.js';
+import { CONFIG_FILENAME, previewConfig, updateConfig } from './config.js';
 import { runListStyles } from './convert.js';
 import { UsageError } from './errors.js';
 
@@ -227,16 +227,25 @@ async function styleFile(file, style, unset, { homeOpt, autoOpts, find, dirs }) 
   // 0.6.34: --unset asks "what if nothing were remembered" first and
   // forgets only when that is not a failure (it used to fail after the
   // memory was already gone); rememberAndResolve does the same for a style.
+  // 0.6.37: the answer is also described (describe reads styles.json —
+  // CATALOG_INVALID) BEFORE anything is written.
+  const failIf = (picked) => {
+    if (picked.error) {
+      throw new StyleError(picked.code || 'STYLE_NOT_FOUND', picked.error, { file, styleReason: picked.source, ...(chosen ? { remembered: chosen.name } : {}) });
+    }
+  };
   let picked;
-  if (chosen) picked = (await rememberAndResolve(file, content, chosen, autoOpts)).picked;
-  else if (unset) {
-    picked = resolveAutoStyle(file, content, { ...autoOpts, remembered: null });
-    if (!picked.error) removed = await forgetStyle(file, homeOpt);
-  } else picked = resolveAutoStyle(file, content, autoOpts);
-  if (picked.error) {
-    throw new StyleError(picked.code || 'STYLE_NOT_FOUND', picked.error, { file, styleReason: picked.source, ...(chosen ? { remembered: chosen.name } : {}) });
+  let described;
+  if (chosen) {
+    picked = (await rememberAndResolve(file, content, chosen, autoOpts, (p) => { described = describe(p, find); })).picked;
+  } else {
+    picked = resolveAutoStyle(file, content, unset ? { ...autoOpts, remembered: null } : autoOpts);
+    failIf(picked);
+    described = describe(picked, find);
+    if (unset) removed = await forgetStyle(file, homeOpt);
   }
-  const result = { ok: true, file, ...describe(picked, find) };
+  failIf(picked);
+  const result = { ok: true, file, ...described };
   const marp = isMarp(content);
   if (marp) result.marp = true;
   if (chosen) {
@@ -276,21 +285,26 @@ async function styleFolder(dir, style, unset, { homeOpt, autoOpts, find, dirs, h
     // changed (or removed), while saying "nothing was written".
     checkStateFile(path.join(dir, 'probe.md'), homeOpt);
   }
+  let mutate = null;
   if (unset) {
-    ({ changed } = await updateConfig(dir, (c) => { delete c.css; }));
+    mutate = (c) => { delete c.css; };
   } else if (style !== undefined) {
     chosen = resolveStyleOption(configFile, style, { find, ...homeOpt });
     if (!chosen.ok) throw new StyleError(chosen.code || 'STYLE_NOT_FOUND', chosen.error);
     const value = chosen.preset ? chosen.name : toPosix(path.relative(dir, chosen.css));
-    ({ changed } = await updateConfig(dir, (c) => { c.css = value; }));
+    mutate = (c) => { c.css = value; };
   }
-  const picked = probeFolder(dir, autoOpts);
+  // 0.6.37: answer "what if it were written" first and write only when that
+  // answer (and its description) is not a failure — `--unset` used to drop
+  // the css (or the whole file) and then fail on a parent's setting.
+  const next = mutate ? previewConfig(dir, mutate) : null;
+  const picked = probeFolder(dir, mutate ? { ...autoOpts, config: { file: configFile, value: next } } : autoOpts);
   if (picked.error) throw new StyleError(picked.code || 'STYLE_NOT_FOUND', picked.error, { folder: dir, styleReason: picked.source });
   const result = { ok: true, folder: dir, config: configFile, ...describe(picked, find) };
+  if (mutate) ({ changed } = await updateConfig(dir, mutate));
   if (chosen) {
     result.effective = picked.source === 'mdv.config.json';
-    let config;
-    try { config = JSON.parse(fs.readFileSync(configFile, 'utf-8')); } catch { config = {}; }
+    const config = next || {};
     if (typeof config.pdfOptions === 'string') {
       result.note = `mdv.config.json also sets pdfOptions (${config.pdfOptions}); it is kept and wins over the style's own pdf-options`;
     }

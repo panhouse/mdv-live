@@ -10,7 +10,7 @@ mdv（npm の `mdv-live`）は、エージェントが書いた Markdown を、�
 - 必ず `--json` を付ける。標準出力は JSON 1行だけ（誤りの時も）。成功は「終了コード 0」と下の「成功の印」の両方、失敗は「終了コードが非ゼロ」と JSON の `code` で見る。失敗した `mdv style` は何も書き換えていない。
 - サーバーの起動・ポートは `mdv show` が決める。自分で `mdv <フォルダ>` を起こさない。動いているサーバーを止めない（`mdv -k` を打たない）。例外：Codex など枠（サンドボックス）の中の AI はサーバーを起こせない（`SERVER_START_DENIED`）＝枠の外で `mdv <案件フォルダ> --no-browser` を立ててから `mdv show` を使う。
 - 人に CSS を書かせない。スタイルを決めるのはエージェントの `mdv style` だけ。
-- 入っているかは `mdv --version`（0.6.36 以上）。無ければ `npm install -g mdv-live`。
+- 入っているかは `mdv --version`（0.6.37 以上）。無ければ `npm install -g mdv-live`。
 
 ## 見せる順（毎回この順。先に `--open` を打たない＝素の見た目が相手の画面に出る）
 
@@ -56,7 +56,7 @@ JSON に `warning` が在れば、使い回したサーバーが別のスタイ�
 |---|---|---|
 | `USAGE` | 全部 | 引数の誤り。`error` を読んで直す |
 | `NOT_FOUND`／`NOT_MARKDOWN` | show・pdf・style | ファイルが無い／`.md`・`.markdown` でない |
-| `HEADING_AMBIGUOUS`／`HEADING_NOT_FOUND` | show | 上の「決まり」。`candidates` から選んで打ち直す |
+| `HEADING_AMBIGUOUS`／`HEADING_NOT_FOUND` | show | 上の「決まり」。`candidates` から選んで打ち直す。`--block` で `candidates` が無い時は、そのブロックの上の見出しと同じ見出しがほかにも在る＝別ウィンドウで指せない。見出しの片方を別の名前に直して打ち直す |
 | `BLOCK_NOT_FOUND` | show | その番号のコードブロックが無い。`candidates`（`番号: 先頭の行`）から選ぶ |
 | `STYLE_NOT_FOUND` | show・pdf・style・styles new | その名前のスタイルが無い・CSS が無い・CSS か PDF の設定が案件の外。返った `styles` から選ぶ |
 | `STYLE_UNDECIDED` | pdf | `undecided`。見せる順の 2 で決めてから打ち直す |
@@ -69,7 +69,7 @@ JSON に `warning` が在れば、使い回したサーバーが別のスタイ�
 | `BAD_ROOT` | show | `--root` のフォルダにその md が入っていない |
 | `BAD_PDF_OPTIONS` | pdf | `--pdf-options` が JSON のファイルのパスでない |
 | `SERVER_START_DENIED` | show | サンドボックスがサーバーの起動（ポートの listen）を止めた可能性。枠の外で `mdv <案件フォルダ> --no-browser` を立てて打ち直す |
-| `NO_WINDOW` | show | ウィンドウが 20 秒で答えない。もう一度打つ。だめなら `--open`・`--popout` を外し、返った `url` を人に渡す |
+| `NO_WINDOW` | show | ウィンドウが 20 秒で答えない。もう一度打つ。だめなら `--open`・`--popout`・`--block`・`--url-only` を外して打ち直し（`--heading` は残してよい）、返った `url` を人に渡す |
 | `SHOW_TIMEOUT`／`PART_NOT_FOUND` | show | ウィンドウが答えない／その節・ブロックが見つからない（前の表示のまま）。md を確かめて打ち直す |
 | `PDF_FAILED` | pdf | 理由は標準エラーだけ（`Could not find Chrome (ver. X)` なら `npx puppeteer browsers install chrome@X`） |
 | `SHOW_FAILED`／`STYLE_FAILED`／`ERROR` | show／style・styles new／全部 | そのほか。`error` を読む |

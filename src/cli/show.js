@@ -46,7 +46,7 @@ import { DEFAULT_PORT } from '../config/constants.js';
 import { extractBlocks, extractHeadings } from '../rendering/headings.js';
 import { blockAnchor, matchHeading, popoutKey, popoutUrl, sectionAnchor } from '../static/lib/blockPopout.js';
 import { projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
-import { rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
+import { checkRememberWritable, rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
 import { presetDirs, styleChoices } from '../styles/presetDirs.js';
 import { UsageError } from './errors.js';
 
@@ -165,7 +165,8 @@ export async function discoverServers({ startPort = DEFAULT_PORT, span = SHOW_PO
       if (status === 200 && body && typeof body.rootPath === 'string' && typeof body.version === 'string') {
         const features = Array.isArray(body.features) ? body.features : [];
         const styleDirs = Array.isArray(body.styleDirs) ? body.styleDirs : null;
-        return { port, root: realpathOrResolve(body.rootPath), version: body.version, features, styleDirs };
+        const serverId = typeof body.serverId === 'string' ? body.serverId : null;
+        return { port, root: realpathOrResolve(body.rootPath), version: body.version, features, styleDirs, serverId };
       }
     } catch {
       // closed port / not mdv
@@ -218,7 +219,7 @@ async function startServer(root, servers, deps = {}) {
     try {
       const { status, body } = await fetchJson(`http://127.0.0.1:${port}/api/info`);
       if (status === 200 && body && realpathOrResolve(body.rootPath) === root) {
-        return { port, root, version: body.version, started: true, pid: child.pid };
+        return { port, root, version: body.version, started: true, pid: child.pid, serverId: body.serverId || null };
       }
     } catch {
       // not up yet
@@ -382,11 +383,26 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
         { candidates: extractHeadings(content).filter((h) => h.text === heading.text).map((h) => h.path.map((x) => x[1]).join(' > ')) });
     }
     const block = values.block !== undefined ? resolveBlock(content, heading, values.block) : null;
+    // 0.6.37: the pop-out finds a block by its section's heading path — under
+    // a heading path the file has twice, no URL can point at it (the window
+    // would say 「2か所あります」). Fail here instead of returning that URL.
+    if (block && block.path.length) {
+      const key = JSON.stringify(block.path);
+      const same = extractHeadings(content).filter((h) => JSON.stringify(h.path) === key);
+      if (same.length > 1) {
+        const name = block.path.map((x) => x[1]).join(' > ');
+        throw new ShowError('HEADING_AMBIGUOUS', `the code block is under "${name}", and ${same.length} headings are "${name}" — a pop-out cannot tell them apart; give one of them another name`);
+      }
+    }
 
     let chosen = null;
     if (typeof values.style === 'string') {
       chosen = resolveStyleOption(file, values.style, deps.findPreset ? { find: deps.findPreset } : {});
       if (!chosen.ok) throw new ShowError(chosen.code || 'STYLE_NOT_FOUND', chosen.error);
+      // 0.6.37: the same OUTSIDE_PROJECT check as `mdv style`, on the path
+      // as given — a linked project folder (~/projects/A_link → B) used to
+      // pass, since the write below goes to the real path (B's state.json)
+      checkRememberWritable(path.resolve(positionals[0]).normalize('NFC'), deps.home ? { home: deps.home } : {});
     }
 
     const servers = await (deps.discoverServers || discoverServers)();
@@ -399,12 +415,15 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
       if (server.styleDirs && JSON.stringify(server.styleDirs) !== JSON.stringify(mine)) {
         warning = `the running server (port ${server.port}) finds styles in ${server.styleDirs.join(', ') || '(none)'}, this command in ${mine.join(', ') || '(none)'} — the screen may use other CSS than mdv pdf; start mdv show from the same environment`;
       }
-      server = { port: server.port, root: server.root, version: server.version, started: false };
+      server = { port: server.port, root: server.root, version: server.version, started: false, serverId: server.serverId };
     } else {
       const root = realpathOrResolve(values.root || projectRoot(path.dirname(file), deps.home ? { home: deps.home } : {}));
       if (!isInside(root, file)) throw new ShowError('BAD_ROOT', `--root ${root} does not contain ${file}`);
       server = await (deps.startServer || startServer)(root, servers, deps);
     }
+    // 0.6.37: kept for the pop-out URL only (not in the JSON answer)
+    const serverId = server.serverId || null;
+    delete server.serverId;
 
     // 0.6.19: remembered in the project's .mdv/state.json — the .md is
     // never written (an agent's next Edit would fail on a changed file).
@@ -454,7 +473,9 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
 
     if (values.popout) {
       const anchor = block ? blockAnchor(block) : sectionAnchor(heading);
-      const popUrl = `http://localhost:${server.port}${popoutUrl(relPath, anchor)}`;
+      // 0.6.37: the URL names this server (sid) — opened later on the same
+      // port served by another folder, the page stops instead of showing it
+      const popUrl = `http://localhost:${server.port}${popoutUrl(relPath, anchor, serverId)}`;
       if (values['url-only']) {
         // 0.6.36: nothing opened, no window asked — the caller opens it
         Object.assign(result, { status: 'url', view: 'popout', url: popUrl });
