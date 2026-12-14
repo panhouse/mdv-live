@@ -49,6 +49,8 @@ export const ERROR_STATUS = Object.freeze({
   // 0.6.31
   OUTPUT_INVALID: 400, // `mdv pdf/convert -o`: not a .pdf, or the input file itself (nothing is written)
   CATALOG_INVALID: 500, // a preset folder's styles.json is not the documented shape
+  // 0.6.41: a window's write names another server (X-Mdv-Server) — another folder took the port
+  SERVER_CHANGED: 409,
   // client-only codes (do not produce HTTP responses)
   NETWORK_ERROR: 0,
   DEGRADED: 0

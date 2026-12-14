@@ -44,6 +44,7 @@ import open from 'open';
 
 import { DEFAULT_PORT } from '../config/constants.js';
 import { extractBlocks, extractHeadings } from '../rendering/headings.js';
+import { isMarp } from '../rendering/markdown.js';
 import { blockAnchor, matchHeading, popoutKey, popoutUrl, sectionAnchor } from '../static/lib/blockPopout.js';
 import { checkSameProject, projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
 import { checkRememberWritable, rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
@@ -378,6 +379,12 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
     checkSameProject(positionals[0], deps.home ? { home: deps.home } : {});
     const content = fs.readFileSync(file, 'utf-8');
     const heading = values.heading ? resolveHeading(content, values.heading) : null;
+    // 0.6.41: a section of a Marp deck is slides — the pop-out has no slide
+    // style and takes one slide only. Fail instead of answering shown:true
+    // over a broken part (a code block of a slide still pops out).
+    if (values.popout && values.block === undefined && isMarp(content)) {
+      throw new ShowError('USAGE', 'a Marp deck\'s section cannot be popped out (no slide style, one slide only); show it with --heading <text> --open');
+    }
     // 0.6.31: the main window (and the URL) find a heading by its text —
     // a path candidate (`B > 概要`) whose text is not unique would land on
     // the first one. Only the pop-out (anchored by the path) takes it.

@@ -60,9 +60,16 @@ export function splitTreeLine(line) {
     return { lead, text, cont };
 }
 
-/** A block is drawn as a tree (wrapped per line) when it has box drawing. */
+/**
+ * A block is drawn as a tree (wrapped per line) when it has box drawing,
+ * all of it in front of each line's text. 0.6.41: box drawing after the
+ * text (`│ API │ ──▶ │ DB │`) is a diagram — wrapping breaks its frames,
+ * and its frame rows (marks only) cannot wrap at all: it is left unwrapped
+ * and scrolls sideways (the pop-out scales it to the window).
+ */
 export function isTreeText(text) {
-    return BOX.test(text);
+    if (!BOX.test(text)) return false;
+    return text.split('\n').every((line) => !BOX.test(splitTreeLine(line).text));
 }
 
 // The <code> of each wrapped block as it was before wrapping (restored
@@ -138,7 +145,9 @@ export function fitCodeBlocks(root, { min = CODE_FIT_MIN_PX } = {}) {
         // important: a document's own <style> may pin the font with !important
         if (fontPx !== null) text.style.setProperty('font-size', fontPx + 'px', 'important');
         if (!wrap) continue;
+        const content = text.textContent;
+        if (BOX.test(content) && !isTreeText(content)) continue; // a diagram
         pre.classList.add('code-wrap');
-        if (isTreeText(text.textContent)) wrapTree(text, pre.ownerDocument);
+        if (isTreeText(content)) wrapTree(text, pre.ownerDocument);
     }
 }
