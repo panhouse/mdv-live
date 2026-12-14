@@ -108,3 +108,19 @@ export async function rememberStyle(mdPath, chosen, opts = {}) {
     await atomicWrite(file, JSON.stringify({ ...state, styles }, null, 2) + '\n');
   });
 }
+
+/**
+ * Forget the remembered style of `mdPath` (`mdv style <file> --unset`, 0.6.28).
+ * @returns {Promise<boolean>} true if there was one. No state file → nothing is created.
+ */
+export async function forgetStyle(mdPath, opts = {}) {
+  const { file, key } = memoryLocation(mdPath, opts);
+  return withLock(file, async () => {
+    const state = readState(file);
+    const styles = state.styles && typeof state.styles === 'object' ? state.styles : null;
+    if (!styles || !Object.hasOwn(styles, key)) return false;
+    delete styles[key];
+    await atomicWrite(file, JSON.stringify({ ...state, styles }, null, 2) + '\n');
+    return true;
+  });
+}

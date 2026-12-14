@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.28] - 2026-12-14
+
+### Added
+
+- `mdv style` と `mdv styles new`：スタイルは Claude Code が1行で決める（画面の Style 欄の代わり）。`mdv style <file.md>` で今効いているスタイルと理由（front-matter／remembered／mdv.config.json／default／undecided）を JSON 1行で返す。`mdv style <file.md> <名前|呼び名|CSS|default>` はそのファイルに覚える（`mdv show --style` と同じ処理）。前文の `css:` が勝つ時は `effective:false` で返す。`mdv style <フォルダ> <名前>` はそのフォルダの `mdv.config.json` の `css` に書く（ほかのキーは残す・~/projects の案件の中だけ）。`--unset` で外す。`mdv styles new <名前> --from <元>` は元の CSS と対の pdf-options を写して新しいスタイルを作る（同じ名前・呼び名があれば上書きせず止める）。壊れた `mdv.config.json`・`.mdv/state.json`・`styles.json` は上書きせずエラーの code で返す。
+
 ## [0.6.26] - 2026-12-14
 
 ### Changed

@@ -1,0 +1,415 @@
+/**
+ * `mdv style` / `mdv styles new` (0.6.28): the style of a document is
+ * decided by the agent (Claude Code), never typed in on the screen. One
+ * line in, one JSON line out:
+ *
+ *   mdv style <file.md>                     which style this file gets, and why
+ *   mdv style <file.md> <name|label|css|default>
+ *                                           remember it for the file — the SAME
+ *                                           code as `mdv show --style`
+ *                                           (src/styles/rememberStyle.js)
+ *   mdv style <folder> <name|...>           the folder's mdv.config.json `css`
+ *                                           = default for every .md below it
+ *   mdv style <file|folder> --unset         forget it / drop that `css`
+ *   mdv styles new <name> --from <name>     copy a preset (CSS + paired
+ *                                           pdf-options) to edit
+ *
+ * The answer always comes from src/styles/autoStyle.js resolveAutoStyle —
+ * the one rule the screen (GET /api/doc-style) and `mdv pdf` use — so what
+ * this command reports is what the screen and the PDF get. A `css:` in the
+ * file's front matter wins over anything remembered: setting a style then
+ * answers `effective:false, styleReason:'front-matter'` instead of
+ * pretending.
+ *
+ * Writes: .mdv/state.json via rememberStyle/forgetStyle, mdv.config.json
+ * via src/cli/config.js updateConfig (other keys kept, broken file never
+ * overwritten), only inside a project folder under ~/projects. The .md is
+ * never written.
+ */
+
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { isMarp } from '../rendering/markdown.js';
+import { resolveAutoStyle } from '../styles/autoStyle.js';
+import { forgetStyle, rememberStyle, resolveStyleOption } from '../styles/rememberStyle.js';
+import { findPreset, pairedPdfOptions, presetDirs, styleChoices } from '../styles/presetDirs.js';
+import { atomicWrite } from '../utils/atomicWrite.js';
+import { withLock } from '../concurrency/pathLock.js';
+import { CONFIG_FILENAME, updateConfig } from './config.js';
+import { runListStyles } from './convert.js';
+import { UsageError } from './errors.js';
+
+export const STYLE_OPTIONS = {
+  unset: { type: 'boolean', default: false },
+  json: { type: 'boolean', default: false },
+  help: { type: 'boolean', short: 'h', default: false },
+};
+
+export const STYLES_OPTIONS = {
+  from: { type: 'string' },
+  label: { type: 'string' },
+  for: { type: 'string' },
+  json: { type: 'boolean', default: false },
+  help: { type: 'boolean', short: 'h', default: false },
+};
+
+export function showStyleHelp() {
+  console.log(`
+MDV style - Which style a document gets, and choosing it (for AI agents)
+
+Usage: mdv style <file.md> [--json]                  The style this file gets now, and why
+       mdv style <file.md> <style> [--json]          Remember <style> for this file
+       mdv style <folder> [<style>] [--json]         The folder's default (its mdv.config.json css)
+       mdv style <file.md|folder> --unset [--json]   Forget it / remove the folder's css
+
+  <style>  a name from \`mdv styles\`, its label (e.g. 提案書), a CSS path, or default
+  file     remembered in the project's .mdv/state.json (same as mdv show --style);
+           the .md is not changed. A css: in the file's front matter still wins
+           (then effective:false, styleReason:"front-matter").
+  folder   written to <folder>/mdv.config.json "css" (other keys kept): the
+           default for every .md below it. Only inside a project under ~/projects.
+  --json   one JSON line:
+           {ok,file|folder,style,label,css,pdfOptions,styleReason,effective?,note?,candidates?,styles?}
+           styleReason = front-matter | remembered | mdv.config.json | default | undecided
+           errors: {ok:false,code,error,styles?}
+           codes: NOT_FOUND NOT_MARKDOWN STYLE_NOT_FOUND STATE_INVALID CONFIG_INVALID OUTSIDE_PROJECT
+
+The screen and \`mdv pdf\` use exactly the style this reports.
+
+Examples:
+  mdv style 04_提案/提案.md --json
+  mdv style 04_提案/提案.md 提案書 --json
+  mdv style 02_議事録 minutes --json
+`);
+}
+
+export function showStylesHelp() {
+  console.log(`
+MDV styles - The styles \`mdv show/pdf/style\` accept, and making a new one
+
+Usage: mdv styles [--json]
+       mdv styles new <name> --from <style> [--label <word>] [--for <what for>] [--json]
+
+  --json  {ok,dirs,styles:[{name,label,aliases,for,css,pdfOptions}]}
+  --style takes the name or the label (e.g. 提案書).
+  new     copies <style>'s CSS (and its paired pdf-options) to <name> in the
+          style folder ($MDV_STYLES_DIR, else ~/.mdv/styles), adds the label /
+          what-for to styles.json there, and answers {ok,name,css,pdfOptions,...}
+          — then edit that CSS. An existing name or label is never overwritten
+          (STYLE_EXISTS).
+
+Examples:
+  mdv styles --json
+  mdv styles new report-wide --from report --label 横長の提案書 --for "提案書（A4横）" --json
+  mdv style 04_提案/提案.md report-wide --json
+`);
+}
+
+class StyleError extends Error {
+  constructor(code, message, extra = {}) {
+    super(message);
+    this.code = code;
+    this.extra = extra;
+  }
+}
+
+const toPosix = (p) => p.split(path.sep).join('/');
+function realpathOr(p) {
+  try { return fs.realpathSync(p).normalize('NFC'); } catch { return path.resolve(p).normalize('NFC'); }
+}
+const under = (root, p) => {
+  const rel = path.relative(root, p);
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : null;
+};
+
+/**
+ * A folder whose mdv.config.json `mdv style` may write: really (realpath)
+ * inside a project folder under ~/projects — not ~/projects itself, not
+ * elsewhere, and not a link from one project into another.
+ */
+export function folderInProject(dir, home = os.homedir()) {
+  const projects = path.resolve(home, 'projects').normalize('NFC');
+  const real = under(realpathOr(projects), realpathOr(dir));
+  if (!real) return false;
+  const lexical = under(projects, path.resolve(dir).normalize('NFC'));
+  return !lexical || lexical.split(path.sep)[0] === real.split(path.sep)[0];
+}
+
+/** Name / label / css / pdfOptions / styleReason of a resolveAutoStyle result. */
+function describe(picked, find) {
+  const name = picked.source === 'undecided' ? null
+    : picked.name || (picked.css ? path.basename(picked.css, '.css') : 'default');
+  let label = null;
+  if (name === 'default' && !picked.css) label = '標準';
+  else if (name && picked.css) {
+    const preset = find(name);
+    if (preset && realpathOr(preset.css) === realpathOr(picked.css)) label = preset.label;
+  }
+  return { style: name, label, css: picked.css || null, pdfOptions: picked.pdfOptions || null, styleReason: picked.source };
+}
+
+/** What a .md placed directly in `dir` would get. */
+function probeFolder(dir, opts) {
+  return resolveAutoStyle(path.join(dir, '\u0001mdv-style-probe.md'), '', opts);
+}
+
+/**
+ * @param {{values: Record<string, unknown>, positionals: string[]}} parsed
+ * @param {{write?: (line: string) => void, home?: string}} [deps]
+ */
+export async function runStyle({ values, positionals = [] }, deps = {}) {
+  if (values.help) {
+    showStyleHelp();
+    return 0;
+  }
+  if (positionals.length < 1 || positionals.length > 2) {
+    throw new UsageError('Error: mdv style <file.md|folder> [<style>] [--unset]', { showHelp: showStyleHelp });
+  }
+  if (values.unset && positionals.length === 2) {
+    throw new UsageError('Error: give a style or --unset, not both', { showHelp: showStyleHelp });
+  }
+  const write = deps.write || ((line) => process.stdout.write(line));
+  const homeOpt = deps.home ? { home: deps.home } : {};
+  const dirs = presetDirs(homeOpt);
+  const find = (n) => findPreset(n, dirs);
+  const autoOpts = { ...homeOpt, findPreset: find };
+
+  const fail = (code, message, extra = {}) => {
+    const body = { ok: false, code, error: message, ...extra };
+    if (code === 'STYLE_NOT_FOUND') body.styles = styleChoices(dirs);
+    if (values.json) write(JSON.stringify(body) + '\n');
+    else console.error(`ERROR (${code}): ${message}`);
+    return 1;
+  };
+  const done = (result) => {
+    if (values.json) write(JSON.stringify(result) + '\n');
+    else {
+      const where = result.file || result.folder;
+      write(`STYLE ${result.style ?? '(undecided)'} (${result.styleReason})${result.effective === false ? ' NOT EFFECTIVE' : ''} ${where}${result.css ? ` css=${result.css}` : ''}${result.note ? `\n  ${result.note}` : ''}\n`);
+    }
+    return 0;
+  };
+
+  const target = realpathOr(positionals[0]);
+  let stat;
+  try { stat = fs.statSync(target); } catch { return fail('NOT_FOUND', `not found: ${positionals[0]}`); }
+  const style = positionals[1];
+
+  try {
+    if (stat.isDirectory()) return done(await styleFolder(target, style, values.unset, { homeOpt, autoOpts, find, dirs, home: deps.home, given: path.resolve(positionals[0]) }));
+    if (!['.md', '.markdown'].includes(path.extname(target).toLowerCase())) {
+      return fail('NOT_MARKDOWN', `not a markdown file: ${positionals[0]}`);
+    }
+    return done(await styleFile(target, style, values.unset, { homeOpt, autoOpts, find, dirs }));
+  } catch (err) {
+    if (err instanceof StyleError) return fail(err.code, err.message, err.extra);
+    if (err.code === 'STATE_INVALID' || err.code === 'CONFIG_INVALID') return fail(err.code, err.message);
+    return fail('STYLE_FAILED', err.message);
+  }
+}
+
+async function styleFile(file, style, unset, { homeOpt, autoOpts, find, dirs }) {
+  const content = fs.readFileSync(file, 'utf-8');
+  let chosen = null;
+  let removed = null;
+  if (unset) {
+    removed = await forgetStyle(file, homeOpt);
+  } else if (style !== undefined) {
+    chosen = resolveStyleOption(file, style, { find, ...homeOpt });
+    if (!chosen.ok) throw new StyleError('STYLE_NOT_FOUND', chosen.error);
+    await rememberStyle(file, chosen, homeOpt);
+  }
+  const picked = resolveAutoStyle(file, content, autoOpts);
+  if (picked.error) {
+    throw new StyleError(picked.code || 'STYLE_NOT_FOUND', picked.error, { file, styleReason: picked.source, ...(chosen ? { remembered: chosen.name } : {}) });
+  }
+  const result = { ok: true, file, ...describe(picked, find) };
+  const marp = isMarp(content);
+  if (marp) result.marp = true;
+  if (chosen) {
+    result.remembered = chosen.name;
+    result.effective = picked.source === 'remembered' && !marp;
+    if (picked.source === 'front-matter') {
+      result.note = 'remembered, but the css: in this file\'s front matter wins on screen and in the PDF; remove that line to use the remembered style';
+    } else if (marp) {
+      result.note = 'a Marp deck: the PDF uses the deck\'s own theme, not this style';
+    }
+  }
+  if (removed !== null) result.unset = removed;
+  if (picked.candidates) {
+    result.candidates = picked.candidates;
+    result.styles = styleChoices(dirs);
+  }
+  return result;
+}
+
+async function styleFolder(dir, style, unset, { homeOpt, autoOpts, find, dirs, home, given }) {
+  const configFile = path.join(dir, CONFIG_FILENAME);
+  const writing = unset || style !== undefined;
+  let chosen = null;
+  let changed = null;
+  if (writing) {
+    // the path as given AND its real target must be the same project
+    if (!folderInProject(given, home) || !folderInProject(dir, home)) {
+      throw new StyleError('OUTSIDE_PROJECT', `not inside a project folder under ~/projects (nothing was written): ${dir}`);
+    }
+    let link;
+    try { link = fs.lstatSync(configFile).isSymbolicLink(); } catch { link = false; }
+    if (link) throw new StyleError('OUTSIDE_PROJECT', `${configFile} is a symbolic link (nothing was written)`);
+  }
+  if (unset) {
+    ({ changed } = await updateConfig(dir, (c) => { delete c.css; }));
+  } else if (style !== undefined) {
+    chosen = resolveStyleOption(configFile, style, { find, ...homeOpt });
+    if (!chosen.ok) throw new StyleError('STYLE_NOT_FOUND', chosen.error);
+    const value = chosen.preset ? chosen.name : toPosix(path.relative(dir, chosen.css));
+    ({ changed } = await updateConfig(dir, (c) => { c.css = value; }));
+  }
+  const picked = probeFolder(dir, autoOpts);
+  if (picked.error) throw new StyleError(picked.code || 'STYLE_NOT_FOUND', picked.error, { folder: dir, styleReason: picked.source });
+  const result = { ok: true, folder: dir, config: configFile, ...describe(picked, find) };
+  if (chosen) {
+    result.effective = picked.source === 'mdv.config.json';
+    let config;
+    try { config = JSON.parse(fs.readFileSync(configFile, 'utf-8')); } catch { config = {}; }
+    if (typeof config.pdfOptions === 'string') {
+      result.note = `mdv.config.json also sets pdfOptions (${config.pdfOptions}); it is kept and wins over the style's own pdf-options`;
+    }
+    result.scope = 'every .md below this folder, unless the file has its own style (front matter css: or remembered) or a nearer mdv.config.json';
+  }
+  if (changed !== null) result.changed = changed;
+  if (unset) result.unset = changed;
+  if (picked.candidates) {
+    result.candidates = picked.candidates;
+    result.styles = styleChoices(dirs);
+  }
+  return result;
+}
+
+const PRESET_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+/** Create `file` with `text` only if it does not exist yet (temp + link: never half-written, never replaced). */
+async function writeNew(file, text) {
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  await fs.promises.writeFile(tmp, text, { flag: 'wx', mode: 0o644 });
+  try {
+    await fs.promises.link(tmp, file);
+  } catch (err) {
+    if (err.code === 'EEXIST') throw new StyleError('STYLE_EXISTS', `already exists (not overwritten): ${file}`);
+    throw err;
+  } finally {
+    await fs.promises.unlink(tmp).catch(() => {});
+  }
+}
+
+/**
+ * `mdv styles new <name> --from <style>`: copy a preset to edit.
+ * @returns {Promise<{ok: true, name: string, css: string, pdfOptions: string|null, label: string|null, for: string, from: string, dir: string}>}
+ */
+export async function createPreset({ name, from, label, forText }, { env = process.env, home = os.homedir() } = {}) {
+  if (!PRESET_NAME.test(name) || name === 'default') {
+    throw new StyleError('BAD_NAME', `a style name is letters, digits, - and _ (and not "default"): ${name}`);
+  }
+  const dirs = presetDirs({ env, home });
+  const taken = findPreset(name, dirs);
+  if (taken) throw new StyleError('STYLE_EXISTS', `a style named ${name} already exists (not overwritten): ${taken.css}`);
+  if (label !== undefined) {
+    if (!label || label === '標準' || label === 'default') throw new StyleError('STYLE_EXISTS', `label already used by the built-in default: ${label}`);
+    const byLabel = findPreset(label, dirs);
+    if (byLabel) throw new StyleError('STYLE_EXISTS', `the label ${label} already names the style ${byLabel.name}`);
+  }
+  const source = from === 'default' ? { name: 'default', css: null, pdfOptions: null } : findPreset(from, dirs);
+  if (!source) throw new StyleError('STYLE_NOT_FOUND', `style not found: ${from} (see: mdv styles)`);
+
+  const dir = env.MDV_STYLES_DIR ? path.resolve(env.MDV_STYLES_DIR) : path.join(home, '.mdv', 'styles');
+  await fs.promises.mkdir(dir, { recursive: true });
+  const css = path.join(dir, `${name}.css`);
+  const pdf = path.join(dir, `pdf-options-${name}.json`);
+  const catalogFile = path.join(dir, 'styles.json');
+  for (const f of [css, pdf]) {
+    if (fs.existsSync(f)) throw new StyleError('STYLE_EXISTS', `already exists (not overwritten): ${f}`);
+  }
+  const readCatalog = () => {
+    let text;
+    try { text = fs.readFileSync(catalogFile, 'utf-8'); } catch { return {}; }
+    let parsed;
+    try { parsed = JSON.parse(text); } catch { parsed = null; }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new StyleError('CATALOG_INVALID', `not valid JSON object (fix or remove it; nothing was written): ${catalogFile}`);
+    }
+    return parsed;
+  };
+  if (Object.hasOwn(readCatalog(), name)) throw new StyleError('STYLE_EXISTS', `${catalogFile} already has ${name} (not overwritten)`);
+
+  const cssText = source.css ? fs.readFileSync(source.css, 'utf-8') : `/* ${name} - based on the built-in default */\n`;
+  // The copy prints like its source: its own pdf-options, or — when the
+  // source had none but this folder would pair another one with the new
+  // name — an empty one (= built-in defaults).
+  let pdfText = null;
+  if (source.pdfOptions) pdfText = fs.readFileSync(source.pdfOptions, 'utf-8');
+  else if (pairedPdfOptions(dir, name)) pdfText = '{}\n';
+
+  if (pdfText !== null) await writeNew(pdf, pdfText);
+  try {
+    await writeNew(css, cssText);
+  } catch (err) {
+    if (pdfText !== null) await fs.promises.unlink(pdf).catch(() => {});
+    throw err;
+  }
+  const forLine = forText || `copy of ${source.name}`;
+  await withLock(catalogFile, async () => {
+    const catalog = readCatalog();
+    const entry = { for: forLine };
+    if (label) entry.label = label;
+    catalog[name] = entry;
+    await atomicWrite(catalogFile, JSON.stringify(catalog, null, 2) + '\n');
+  });
+  const made = findPreset(name, presetDirs({ env, home }));
+  return {
+    ok: true,
+    name,
+    css: made ? made.css : css,
+    pdfOptions: made ? made.pdfOptions : pairedPdfOptions(dir, name),
+    label: label || null,
+    for: forLine,
+    from: source.name,
+    dir,
+  };
+}
+
+/** `mdv styles [--json]` and `mdv styles new ...`. */
+export async function runStyles({ values, positionals = [] }, deps = {}) {
+  if (values.help) {
+    showStylesHelp();
+    return 0;
+  }
+  if (positionals.length === 0) {
+    if (values.from !== undefined || values.label !== undefined || values.for !== undefined) {
+      throw new UsageError('Error: --from/--label/--for are for: mdv styles new <name> --from <style>', { showHelp: showStylesHelp });
+    }
+    return runListStyles(values.json);
+  }
+  if (positionals[0] !== 'new' || positionals.length !== 2) {
+    throw new UsageError('Error: mdv styles [--json] | mdv styles new <name> --from <style>', { showHelp: showStylesHelp });
+  }
+  if (!values.from) throw new UsageError('Error: mdv styles new <name> needs --from <style> (see: mdv styles)', { showHelp: showStylesHelp });
+  const write = deps.write || ((line) => process.stdout.write(line));
+  const env = deps.env || process.env;
+  const home = deps.home || os.homedir();
+  try {
+    const made = await createPreset({ name: positionals[1], from: values.from, label: values.label, forText: values.for }, { env, home });
+    if (values.json) write(JSON.stringify(made) + '\n');
+    else write(`CREATED ${made.name} css=${made.css}${made.pdfOptions ? ` pdfOptions=${made.pdfOptions}` : ''}\n`);
+    return 0;
+  } catch (err) {
+    const code = err instanceof StyleError ? err.code : 'STYLE_FAILED';
+    const body = { ok: false, code, error: err.message };
+    if (code === 'STYLE_NOT_FOUND') body.styles = styleChoices(presetDirs({ env, home }));
+    if (values.json) write(JSON.stringify(body) + '\n');
+    else console.error(`ERROR (${code}): ${err.message}`);
+    return 1;
+  }
+}

@@ -94,7 +94,7 @@ function ancestors(start, top) {
  * @param {string} content - its text
  * @param {{home?: string, stopAt?: string, serverRoot?: string, findPreset?: typeof findPreset}} [opts]
  *   serverRoot = the viewer's root, also allowed to hold the CSS
- * @returns {{css: string|null, pdfOptions: string|null, source: 'remembered'|'front-matter'|'mdv.config.json'|'default'|'undecided', candidates?: string[], error?: string}}
+ * @returns {{css: string|null, pdfOptions: string|null, source: 'remembered'|'front-matter'|'mdv.config.json'|'default'|'undecided', candidates?: string[], error?: string, code?: 'STYLE_NOT_FOUND'|'STATE_INVALID'|'CONFIG_INVALID'}}
  */
 export function resolveAutoStyle(mdPath, content, opts = {}) {
   const home = opts.home || os.homedir();
@@ -108,11 +108,11 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
     if (value === 'default') return { css: null, pdfOptions: null, source, name: 'default' };
     if (looksLikePresetName(value)) {
       const preset = find(value);
-      if (!preset) return { css: null, pdfOptions: null, source, error: `css preset not found: ${value}` };
+      if (!preset) return { css: null, pdfOptions: null, source, code: 'STYLE_NOT_FOUND', error: `css preset not found: ${value}` };
       return guard({ css: preset.css, pdfOptions: preset.pdfOptions, source, name: preset.name || value }, value);
     }
     const css = path.resolve(base, value);
-    if (!isFile(css)) return { css: null, pdfOptions: null, source, error: `css file not found: ${value}` };
+    if (!isFile(css)) return { css: null, pdfOptions: null, source, code: 'STYLE_NOT_FOUND', error: `css file not found: ${value}` };
     return guard({ css, pdfOptions: pairedPdfOptions(path.dirname(css), path.basename(css, '.css')), source, name: path.basename(css, '.css') }, value);
   };
   // 0.6.19: only a CSS whose real path is inside the project or a preset
@@ -120,7 +120,7 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
   const guard = (picked, value) => {
     if (!picked.css) return picked;
     if (!picked.css.toLowerCase().endsWith('.css') || !insideAny(realpath(picked.css), allowed.map(realpath))) {
-      return { css: null, pdfOptions: null, source: picked.source, error: `css outside the project: ${value}` };
+      return { css: null, pdfOptions: null, source: picked.source, code: 'STYLE_NOT_FOUND', error: `css outside the project: ${value}` };
     }
     return picked;
   };
@@ -139,7 +139,7 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
 
   // 2. what `mdv show/pdf --style` remembered (.mdv/state.json)
   const remembered = readRememberedStyle(mdPath, { home });
-  if (remembered && remembered.error) return { css: null, pdfOptions: null, source: 'remembered', error: remembered.error };
+  if (remembered && remembered.error) return { css: null, pdfOptions: null, source: 'remembered', code: 'STATE_INVALID', error: remembered.error };
   if (remembered) return fromValue(remembered.value, remembered.root, 'remembered');
 
   // 3. mdv.config.json, from the file's folder up to the project — or up to
@@ -158,7 +158,7 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
     try {
       parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
     } catch {
-      return { css: null, pdfOptions: null, source: 'mdv.config.json', error: `not valid JSON: ${configPath}` };
+      return { css: null, pdfOptions: null, source: 'mdv.config.json', code: 'CONFIG_INVALID', error: `not valid JSON: ${configPath}` };
     }
     if (parsed && typeof parsed.css === 'string') {
       const picked = fromValue(parsed.css, dir, 'mdv.config.json');

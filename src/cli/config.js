@@ -17,6 +17,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+import { atomicWrite } from '../utils/atomicWrite.js';
+import { withLock } from '../concurrency/pathLock.js';
 import { UsageError } from './errors.js';
 
 export const CONFIG_FILENAME = 'mdv.config.json';
@@ -84,6 +86,53 @@ export async function loadConfig(rootDir) {
   }
 
   return config;
+}
+
+/** Thrown by updateConfig when the file is there but not a JSON object (code CONFIG_INVALID). */
+export class ConfigFileError extends Error {
+  constructor(file) {
+    super(`not valid JSON object (fix or remove it; nothing was written): ${file}`);
+    this.code = 'CONFIG_INVALID';
+  }
+}
+
+/**
+ * Change `mdv.config.json` in `dir` (0.6.28, `mdv style <folder>`): read
+ * it, let `mutate(obj)` change the object, write it back atomically. Every
+ * other key is kept as it was; a missing file starts as {}. A broken file
+ * throws ConfigFileError and is never overwritten. An object left empty
+ * removes the file (an empty config would still stop the upward search in
+ * src/styles/autoStyle.js).
+ * @param {string} dir
+ * @param {(config: Record<string, unknown>) => void} mutate
+ * @returns {Promise<{file: string, config: Record<string, unknown>, removed: boolean, changed: boolean}>}
+ */
+export async function updateConfig(dir, mutate) {
+  const file = path.join(dir, CONFIG_FILENAME);
+  return withLock(file, async () => {
+    let raw = null;
+    let stat = null;
+    try {
+      stat = await fs.stat(file);
+      raw = await fs.readFile(file, 'utf-8');
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+    }
+    let config = {};
+    if (raw !== null) {
+      try { config = JSON.parse(raw); } catch { throw new ConfigFileError(file); }
+      if (!config || typeof config !== 'object' || Array.isArray(config)) throw new ConfigFileError(file);
+    }
+    const before = JSON.stringify(config);
+    mutate(config);
+    if (raw !== null && JSON.stringify(config) === before) return { file, config, removed: false, changed: false };
+    if (Object.keys(config).length === 0) {
+      if (raw !== null) await fs.unlink(file);
+      return { file, config, removed: raw !== null, changed: raw !== null };
+    }
+    await atomicWrite(file, JSON.stringify(config, null, 2) + '\n', stat);
+    return { file, config, removed: false, changed: true };
+  });
 }
 
 export default loadConfig;
