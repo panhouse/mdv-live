@@ -53,6 +53,11 @@
         .popout-body > :first-child { margin-top: 0; }
         /* Fit: shrink wide content (box-drawing trees) to the window width. */
         .popout-scale { transform-origin: top left; }
+        /* 0.6.21: highlight.js makes the <code> a block that scrolls by itself
+           (`pre code.hljs { display:block; overflow-x:auto }`), so the <pre>
+           measured "fits" and the right of the tree was clipped inside the
+           code in a narrow window — same hole as the present window (0.6.20). */
+        .popout-scale pre code { overflow: visible !important; }
     </style>
 </head>
 <body>
