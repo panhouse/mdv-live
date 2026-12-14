@@ -48,6 +48,14 @@ function isFile(p) {
   }
 }
 
+/** The label `mdv styles` lists for the built-in default (0.6.31: also accepted wherever `default` is). */
+export const DEFAULT_LABEL = '標準';
+
+/** True for the built-in default: its name or its label. */
+export function isDefaultStyle(value) {
+  return value === 'default' || (typeof value === 'string' && value.normalize('NFC') === DEFAULT_LABEL);
+}
+
 /** True when a --style value should be treated as a preset name, not a path. */
 export function looksLikePresetName(value) {
   return typeof value === 'string'
@@ -68,17 +76,52 @@ export function pairedPdfOptions(dir, name) {
   return isFile(generic) ? generic : null;
 }
 
+/** A styles.json that is not the documented shape (code CATALOG_INVALID, 0.6.31). */
+export class CatalogError extends Error {
+  constructor(file, why) {
+    super(`${why} (fix or remove it): ${file}`);
+    this.code = 'CATALOG_INVALID';
+  }
+}
+
+/**
+ * The catalog `styles.json` of a preset folder, checked (0.6.31): {} when
+ * there is none; anything else that is not the documented shape throws
+ * CatalogError — `aliases: {}` used to crash the viewer (TypeError).
+ */
+export function readCatalog(dir) {
+  const file = path.join(dir, 'styles.json');
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf-8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return {};
+    throw new CatalogError(file, 'cannot read');
+  }
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { throw new CatalogError(file, 'not valid JSON'); }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new CatalogError(file, 'not a JSON object');
+  for (const [name, info] of Object.entries(parsed)) {
+    const bad = !info || typeof info !== 'object' || Array.isArray(info)
+      || (info.label !== undefined && typeof info.label !== 'string')
+      || (info.for !== undefined && typeof info.for !== 'string')
+      || (info.aliases !== undefined && !(Array.isArray(info.aliases) && info.aliases.every((a) => typeof a === 'string')));
+    if (bad) throw new CatalogError(file, `"${name}" is not {label?: string, aliases?: string[], for?: string}`);
+  }
+  return parsed;
+}
+
 /**
  * Optional catalog `styles.json` in a preset folder (0.6.18): the words an
  * agent (or the owner) uses for a style, and what it is for.
  *   { "report": { "label": "提案書", "aliases": ["報告", "レポート"], "for": "提案書・レポート（A4）" } }
- * Missing or broken file → no labels (the first CSS comment line is used
- * as the description).
+ * For listing (`mdv styles`, the styles to choose from): a missing or
+ * broken file → no labels (the first CSS comment line is used as the
+ * description). Looking a label up goes through readCatalog (checked).
  */
 export function loadCatalog(dir) {
   try {
-    const parsed = JSON.parse(fs.readFileSync(path.join(dir, 'styles.json'), 'utf-8'));
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    return readCatalog(dir);
   } catch {
     return {};
   }
@@ -110,18 +153,22 @@ function entry(dir, name, catalog) {
 
 /**
  * Find preset `name` — a CSS file name, or a catalog label / alias
- * (「提案書」→ report).
+ * (「提案書」→ report). 0.6.31: a label may hold "/" (「提案/報告」) — only
+ * the file-name lookup needs a plain name. A catalog that has to be read
+ * for a label and is broken throws CatalogError (CATALOG_INVALID).
  * @returns {{name: string, label: string|null, aliases: string[], for: string, css: string, pdfOptions: string|null, dir: string}|null}
  */
 export function findPreset(name, dirs = presetDirs()) {
-  for (const dir of dirs) {
-    if (isFile(path.join(dir, `${name}.css`))) return entry(dir, name, loadCatalog(dir));
+  if (looksLikePresetName(name)) {
+    for (const dir of dirs) {
+      if (isFile(path.join(dir, `${name}.css`))) return entry(dir, name, loadCatalog(dir));
+    }
   }
   const wanted = String(name).normalize('NFC');
   for (const dir of dirs) {
-    const catalog = loadCatalog(dir);
+    const catalog = readCatalog(dir);
     for (const [key, info] of Object.entries(catalog)) {
-      const words = [info && info.label, ...((info && info.aliases) || [])].filter((w) => typeof w === 'string');
+      const words = [info.label, ...(info.aliases || [])].filter((w) => typeof w === 'string');
       if (words.some((w) => w.normalize('NFC') === wanted) && isFile(path.join(dir, `${key}.css`))) {
         return entry(dir, key, catalog);
       }
@@ -155,7 +202,7 @@ export function listPresets(dirs = presetDirs()) {
  */
 export function styleChoices(dirs = presetDirs()) {
   return [
-    { name: 'default', label: '標準', for: 'built-in (A4, 20mm margins)' },
+    { name: 'default', label: DEFAULT_LABEL, for: 'built-in (A4, 20mm margins)' },
     ...listPresets(dirs).map((p) => ({ name: p.name, label: p.label, for: p.for })),
   ];
 }

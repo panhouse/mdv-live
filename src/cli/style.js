@@ -34,7 +34,7 @@ import path from 'node:path';
 
 import { isMarp } from '../rendering/markdown.js';
 import { resolveAutoStyle } from '../styles/autoStyle.js';
-import { forgetStyle, rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
+import { checkStateFile, forgetStyle, rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
 import { findPreset, pairedPdfOptions, presetDirs, styleChoices } from '../styles/presetDirs.js';
 import { atomicWrite } from '../utils/atomicWrite.js';
 import { withLock } from '../concurrency/pathLock.js';
@@ -75,7 +75,7 @@ Usage: mdv style <file.md> [--json]                  The style this file gets no
            {ok,file|folder,style,label,css,pdfOptions,styleReason,effective?,note?,candidates?,styles?}
            styleReason = front-matter | remembered | mdv.config.json | default | undecided
            errors: {ok:false,code,error,styles?}
-           codes: NOT_FOUND NOT_MARKDOWN STYLE_NOT_FOUND STATE_INVALID CONFIG_INVALID OUTSIDE_PROJECT
+           codes: NOT_FOUND NOT_MARKDOWN STYLE_NOT_FOUND STATE_INVALID CONFIG_INVALID CATALOG_INVALID OUTSIDE_PROJECT
 
 The screen and \`mdv pdf\` use exactly the style this reports.
 
@@ -211,7 +211,7 @@ export async function runStyle({ values, positionals = [] }, deps = {}) {
     return done(await styleFile(path.resolve(positionals[0]).normalize('NFC'), style, values.unset, { homeOpt, autoOpts, find, dirs }));
   } catch (err) {
     if (err instanceof StyleError) return fail(err.code, err.message, err.extra);
-    if (err.code === 'STATE_INVALID' || err.code === 'CONFIG_INVALID') return fail(err.code, err.message);
+    if (['STATE_INVALID', 'CONFIG_INVALID', 'CATALOG_INVALID'].includes(err.code)) return fail(err.code, err.message);
     return fail('STYLE_FAILED', err.message);
   }
 }
@@ -224,7 +224,7 @@ async function styleFile(file, style, unset, { homeOpt, autoOpts, find, dirs }) 
     removed = await forgetStyle(file, homeOpt);
   } else if (style !== undefined) {
     chosen = resolveStyleOption(file, style, { find, ...homeOpt });
-    if (!chosen.ok) throw new StyleError('STYLE_NOT_FOUND', chosen.error);
+    if (!chosen.ok) throw new StyleError(chosen.code || 'STYLE_NOT_FOUND', chosen.error);
   }
   const picked = chosen ? (await rememberAndResolve(file, content, chosen, autoOpts)).picked : resolveAutoStyle(file, content, autoOpts);
   if (picked.error) {
@@ -265,12 +265,16 @@ async function styleFolder(dir, style, unset, { homeOpt, autoOpts, find, dirs, h
     let link;
     try { link = fs.lstatSync(configFile).isSymbolicLink(); } catch { link = false; }
     if (link) throw new StyleError('OUTSIDE_PROJECT', `${configFile} is a symbolic link (nothing was written)`);
+    // 0.6.31: read everything the answer needs BEFORE writing — a broken
+    // .mdv/state.json used to fail after mdv.config.json was already
+    // changed (or removed), while saying "nothing was written".
+    checkStateFile(path.join(dir, 'probe.md'), homeOpt);
   }
   if (unset) {
     ({ changed } = await updateConfig(dir, (c) => { delete c.css; }));
   } else if (style !== undefined) {
     chosen = resolveStyleOption(configFile, style, { find, ...homeOpt });
-    if (!chosen.ok) throw new StyleError('STYLE_NOT_FOUND', chosen.error);
+    if (!chosen.ok) throw new StyleError(chosen.code || 'STYLE_NOT_FOUND', chosen.error);
     const value = chosen.preset ? chosen.name : toPosix(path.relative(dir, chosen.css));
     ({ changed } = await updateConfig(dir, (c) => { c.css = value; }));
   }
@@ -454,7 +458,7 @@ export async function runStyles({ values, positionals = [] }, deps = {}) {
     else write(`CREATED ${made.name} css=${made.css}${made.pdfOptions ? ` pdfOptions=${made.pdfOptions}` : ''}\n`);
     return 0;
   } catch (err) {
-    const code = err instanceof StyleError ? err.code : 'STYLE_FAILED';
+    const code = err instanceof StyleError || err.code === 'CATALOG_INVALID' ? err.code : 'STYLE_FAILED';
     const body = { ok: false, code, error: err.message };
     if (code === 'STYLE_NOT_FOUND') body.styles = styleChoices(presetDirs({ env, home }));
     if (values.json) write(JSON.stringify(body) + '\n');

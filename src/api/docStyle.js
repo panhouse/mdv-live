@@ -37,7 +37,8 @@ export async function docStyleFor(fullPath, rootDir) {
   }
   const picked = resolveAutoStyle(fullPath, content, { serverRoot: rootDir });
   const fail = (code, error, extra = {}) => ({ picked, answer: { ok: false, code, error, ...extra } });
-  if (picked.error) return fail('STYLE_NOT_FOUND', picked.error);
+  // 0.6.31: a broken styles.json says so (it used to crash the server)
+  if (picked.error) return fail(picked.code === 'CATALOG_INVALID' ? 'CATALOG_INVALID' : 'STYLE_NOT_FOUND', picked.error);
   if (picked.source === 'undecided') return fail('STYLE_UNDECIDED', 'no style is chosen for this file', { candidates: picked.candidates });
   let cssText = null;
   if (picked.css) {

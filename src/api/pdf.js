@@ -89,7 +89,7 @@ export function setupPdfRoutes(app) {
         // the CSS the file asks for, same rule as `mdv pdf` and the screen
         // (src/styles/autoStyle.js, GET /api/doc-style).
         const picked = resolveAutoStyle(fullPath, content, { serverRoot: app.locals.rootDir });
-        if (picked.error) return sendError(res, mkError('STYLE_NOT_FOUND', picked.error));
+        if (picked.error) return sendError(res, mkError(picked.code === 'CATALOG_INVALID' ? 'CATALOG_INVALID' : 'STYLE_NOT_FOUND', picked.error));
         if (picked.source === 'undecided') {
           return sendError(res, mkError('STYLE_UNDECIDED', 'no style is chosen for this file', { candidates: picked.candidates }));
         }

@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.31] - 2026-12-14
+
+### Fixed
+
+- 消える・混ざる・落ちるの直し（0.6.29 の点検で見つかった物）。`mdv pdf/convert -o` に入力の md や `.css`・`mdv.config.json` など PDF でないパスを渡すと、成功のまま元のファイルが PDF に置き換わっていた → `.pdf` 以外と入力と同じパスは `OUTPUT_INVALID` で何も書かない。`mdv style <フォルダ> --unset`（と名前の指定）が、壊れた `.mdv/state.json` で `STATE_INVALID`「何も書いていない」と返しながら `mdv.config.json` を消す・書き換えていた → 先に全部を読んで確かめてから書く。`.mdv/state.json` の `styles` が `{}` の形でない時に黙って捨てる・覚えたと返して保存しない → `STATE_INVALID` で止めて元を残す。`~/projects` のような共通の親フォルダから配信すると、画面だけが案件の外（親）の `mdv.config.json` と CSS を拾い、別の案件のスタイルが付いていた → 案件（`~/projects/<案件>`・git の root）の md は画面も `mdv pdf` と同じく案件の中で止める（案件でも git でもない普通のフォルダを親から配信した時は今までどおり親の設定を使う）。BOM 付きの md で前文が本文に出て、前文の `css:` が効かなかった。スタイルの置き場の `styles.json` の形が違う（`aliases` が配列でない等）とサーバーごと落ちていた → `CATALOG_INVALID` を返してサーバーは動き続ける。`docs/agent.md` のとおりに打って失敗していた所：`mdv styles` に出る既定の呼び名「標準」と `/` を含む呼び名で選べなかった、壊れた `state.json` で `mdv show` だけ `STYLE_NOT_FOUND` を返していた（`STATE_INVALID` にそろえる）、`HEADING_AMBIGUOUS` の候補（`A > 概要`）を `--heading` に渡すと `HEADING_NOT_FOUND`（`--popout` で受ける）、`--popout --block 2` が `block.index:1` を返していた。使い回したサーバーがスタイルを別の置き場から探している時は `mdv show --json` に `warning` を出す。`docs/agent.md` を実際の動きに合わせる（前文の `css:` は `--style` より勝つ・`mdv style <フォルダ>` は `~/projects` の案件の中だけ）。
+
 ## [0.6.29] - 2026-12-14
 
 ### Fixed

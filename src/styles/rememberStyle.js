@@ -20,7 +20,7 @@ import { isMarp } from '../rendering/markdown.js';
 import { atomicWrite } from '../utils/atomicWrite.js';
 import { withLock } from '../concurrency/pathLock.js';
 import { projectRoot, resolveAutoStyle } from './autoStyle.js';
-import { findPreset, looksLikePresetName, pairedPdfOptions, presetDirs } from './presetDirs.js';
+import { findPreset, isDefaultStyle, looksLikePresetName, pairedPdfOptions, presetDirs } from './presetDirs.js';
 
 const toPosix = (p) => p.split(path.sep).join('/');
 const realpathOr = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
@@ -56,7 +56,22 @@ function readState(file) {
   let parsed;
   try { parsed = JSON.parse(text); } catch { throw new StateFileError(file); }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new StateFileError(file);
+  // 0.6.31: "styles" of another shape (a string, an array) was dropped on
+  // the next write, or written into and silently not saved.
+  const { styles } = parsed;
+  if (styles !== undefined && (!styles || typeof styles !== 'object' || Array.isArray(styles))) {
+    throw new StateFileError(file, '"styles" is not an object');
+  }
   return parsed;
+}
+
+/**
+ * Check `.mdv/state.json` of the project that holds `mdPath` can be read
+ * (0.6.31): throws StateFileError (STATE_INVALID) like the writes do. For
+ * a caller that must stop BEFORE writing anything else.
+ */
+export function checkStateFile(mdPath, opts = {}) {
+  readState(memoryLocation(mdPath, opts).file);
 }
 
 /**
@@ -74,16 +89,22 @@ export function readRememberedStyle(mdPath, opts = {}) {
 
 /**
  * Resolve an explicit --style value for `mdPath`.
+ * 0.6.31: `default` or its label 標準; then a preset name / label / alias
+ * (a label may hold "/") BEFORE the value is taken as a CSS path.
  * @returns {{ok: true, name: string, css: string|null, pdfOptions: string|null, preset: boolean}
- *          | {ok: false, error: string}}
+ *          | {ok: false, error: string, code?: 'CATALOG_INVALID'}}
  *   css = absolute CSS (null = built-in default)
  */
 export function resolveStyleOption(mdPath, style, { find = findPreset, home } = {}) {
-  if (style === 'default') return { ok: true, name: 'default', css: null, pdfOptions: null, preset: true };
-  if (looksLikePresetName(style)) {
-    const preset = find(style);
-    if (!preset) return { ok: false, error: `style not found: ${style} (see: mdv styles)` };
-    return { ok: true, name: preset.name, css: preset.css, pdfOptions: preset.pdfOptions, preset: true };
+  if (isDefaultStyle(style)) return { ok: true, name: 'default', css: null, pdfOptions: null, preset: true };
+  if (!String(style).toLowerCase().endsWith('.css')) {
+    let preset;
+    try { preset = find(style); } catch (e) {
+      if (e.code === 'CATALOG_INVALID') return { ok: false, code: e.code, error: e.message };
+      throw e;
+    }
+    if (preset) return { ok: true, name: preset.name, css: preset.css, pdfOptions: preset.pdfOptions, preset: true };
+    if (looksLikePresetName(style)) return { ok: false, error: `style not found: ${style} (see: mdv styles)` };
   }
   const css = path.resolve(style);
   try {
@@ -108,7 +129,7 @@ export async function rememberStyle(mdPath, chosen, opts = {}) {
   const value = chosen.preset ? chosen.name : toPosix(path.relative(root, chosen.css));
   await withLock(file, async () => {
     const state = readState(file);
-    const styles = state.styles && typeof state.styles === 'object' ? state.styles : {};
+    const styles = state.styles || {};
     if (styles[key] === value) return;
     styles[key] = value;
     await fs.promises.mkdir(path.dirname(file), { recursive: true });
@@ -124,7 +145,7 @@ export async function forgetStyle(mdPath, opts = {}) {
   const { file, key } = memoryLocation(mdPath, opts);
   return withLock(file, async () => {
     const state = readState(file);
-    const styles = state.styles && typeof state.styles === 'object' ? state.styles : null;
+    const styles = state.styles || null;
     if (!styles || !Object.hasOwn(styles, key)) return false;
     delete styles[key];
     await atomicWrite(file, JSON.stringify({ ...state, styles }, null, 2) + '\n');

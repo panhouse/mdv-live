@@ -24,6 +24,7 @@ import { mkError, sendError } from './utils/errors.js';
 import { getVersion } from './utils/version.js';
 import { setupWatcher } from './watcher.js';
 import { setupStyleWatcher } from './styleWatcher.js';
+import { presetDirs } from './styles/presetDirs.js';
 import { setupWebSocket } from './websocket.js';
 import { sweepStaleTemps } from './utils/atomicWrite.js';
 
@@ -52,7 +53,10 @@ function setupApiRoutes(app, options) {
       version: VERSION,
       // 0.6.18: what this server can do — `mdv show` only reuses a server
       // that answers show requests window-by-window ('show-reply').
-      features: ['show-reply', 'doc-style']
+      features: ['show-reply', 'doc-style'],
+      // 0.6.31: where this server finds named styles — `mdv show` warns
+      // when it reuses a server that looks elsewhere than the CLI does
+      styleDirs: presetDirs()
     });
   });
 

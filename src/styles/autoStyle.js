@@ -28,10 +28,12 @@
  *                     (non-zero + candidates) instead of printing unstyled.
  *
  * Any CSS used must really live (realpath) inside the project or a preset
- * folder (0.6.19). The project = the server root when called from the
- * viewer (`stopAt`) for the config/styles search; otherwise the folder directly under ~/projects that holds the file, else
- * the nearest git root, else just the file's folder. Nothing outside it is
- * ever picked (a stray ~/styles must not restyle every document).
+ * folder (0.6.19). The project = the folder directly under ~/projects that
+ * holds the file, else the nearest git root, else just the file's folder.
+ * Nothing outside it is ever picked (a stray ~/styles must not restyle
+ * every document). Only a plain folder (neither) served from its parent
+ * also searches up to the viewer's root (0.6.20); a real project never
+ * does, so the screen and `mdv pdf` answer the same (0.6.31).
  *
  * Paired PDF options follow src/styles/presetDirs.js pairedPdfOptions()
  * (pdf-options-<name>.json → shorter names → pdf-options.json) in the
@@ -43,7 +45,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { readFrontMatter } from '../rendering/frontMatter.js';
-import { findPreset, looksLikePresetName, pairedPdfOptions, presetDirs } from './presetDirs.js';
+import { findPreset, isDefaultStyle, looksLikePresetName, pairedPdfOptions, presetDirs } from './presetDirs.js';
 import { readRememberedStyle } from './rememberStyle.js';
 
 export { readFrontMatter };
@@ -64,19 +66,39 @@ function isDir(p) {
   try { return fs.statSync(p).isDirectory(); } catch { return false; }
 }
 
-/** The project folder that bounds the search (see the module docstring). */
-export function projectRoot(mdDir, { home = os.homedir(), stopAt } = {}) {
+/**
+ * The project of `mdDir` and whether it is a real one (0.6.31): a folder
+ * under ~/projects or a git root = `bounded`; otherwise just the folder.
+ */
+function findProject(mdDir, home) {
   const start = path.resolve(mdDir);
-  if (stopAt) return path.resolve(stopAt);
   const projects = path.join(path.resolve(home), 'projects');
   const rel = path.relative(projects, start);
   if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
-    return path.join(projects, rel.split(path.sep)[0]);
+    return { root: path.join(projects, rel.split(path.sep)[0]), bounded: true };
   }
   for (let dir = start; dir !== path.dirname(dir) && dir !== path.resolve(home); dir = path.dirname(dir)) {
-    if (fs.existsSync(path.join(dir, '.git'))) return dir;
+    if (fs.existsSync(path.join(dir, '.git'))) return { root: dir, bounded: true };
   }
-  return start;
+  return { root: start, bounded: false };
+}
+
+/** The project folder that bounds the search (see the module docstring). */
+export function projectRoot(mdDir, { home = os.homedir(), stopAt } = {}) {
+  if (stopAt) return path.resolve(stopAt);
+  return findProject(mdDir, home).root;
+}
+
+/**
+ * The viewer's root, when it may widen the search (0.6.20) — only for a
+ * plain folder (neither under ~/projects nor in git). 0.6.31: a real
+ * project is never widened to its parent: served from a common parent
+ * (~/projects), the screen took the parent's mdv.config.json and CSS —
+ * another customer's style — while `mdv pdf` did not.
+ */
+function wideningRoot(mdDir, { home, serverRoot }) {
+  if (!serverRoot) return null;
+  return findProject(mdDir, home).bounded ? null : path.resolve(serverRoot);
 }
 
 /** Folders from `start` up to and including `top` (start itself if top is not above it). */
@@ -97,7 +119,7 @@ function ancestors(start, top) {
 /** Folders searched for mdv.config.json / styles/ (step 3), nearest first. */
 function configDirs(mdDir, { home, stopAt, serverRoot }) {
   const top = projectRoot(mdDir, { home, stopAt });
-  const server = serverRoot ? path.resolve(serverRoot) : null;
+  const server = wideningRoot(mdDir, { home, serverRoot });
   const serverAbove = server && server !== top && !path.relative(server, top).startsWith('..') && !path.isAbsolute(path.relative(server, top));
   return ancestors(mdDir, serverAbove ? server : top);
 }
@@ -129,22 +151,29 @@ export function styleDependencies(mdPath, picked, opts = {}) {
  * @param {string} content - its text
  * @param {{home?: string, stopAt?: string, serverRoot?: string, findPreset?: typeof findPreset}} [opts]
  *   serverRoot = the viewer's root, also allowed to hold the CSS
- * @returns {{css: string|null, pdfOptions: string|null, source: 'remembered'|'front-matter'|'mdv.config.json'|'default'|'undecided', candidates?: string[], error?: string, code?: 'STYLE_NOT_FOUND'|'STATE_INVALID'|'CONFIG_INVALID'}}
+ * @returns {{css: string|null, pdfOptions: string|null, source: 'remembered'|'front-matter'|'mdv.config.json'|'default'|'undecided', candidates?: string[], error?: string, code?: 'STYLE_NOT_FOUND'|'STATE_INVALID'|'CONFIG_INVALID'|'CATALOG_INVALID'}}
  */
 export function resolveAutoStyle(mdPath, content, opts = {}) {
   const home = opts.home || os.homedir();
   const find = opts.findPreset || findPreset;
   const mdDir = path.dirname(mdPath);
   const project = projectRoot(mdDir, { home });
-  const allowed = [project, ...[opts.serverRoot, opts.stopAt].filter(Boolean).map((p) => path.resolve(p)), ...(opts.presetDirs || presetDirs({ home }))];
+  const allowed = [project, ...[wideningRoot(mdDir, { home, serverRoot: opts.serverRoot }), opts.stopAt].filter(Boolean).map((p) => path.resolve(p)), ...(opts.presetDirs || presetDirs({ home }))];
 
   // A named style → {css, pdfOptions, name}; a path is taken relative to `base`.
   const fromValue = (value, base, source) => {
-    if (value === 'default') return { css: null, pdfOptions: null, source, name: 'default' };
-    if (looksLikePresetName(value)) {
-      const preset = find(value);
-      if (!preset) return { css: null, pdfOptions: null, source, code: 'STYLE_NOT_FOUND', error: `css preset not found: ${value}` };
-      return guard({ css: preset.css, pdfOptions: preset.pdfOptions, source, name: preset.name || value }, value);
+    if (isDefaultStyle(value)) return { css: null, pdfOptions: null, source, name: 'default' };
+    // 0.6.31: a name / label / alias first (a label may hold "/"), then a
+    // path; a broken styles.json is an answer (CATALOG_INVALID), never a
+    // throw — the viewer calls this from its routes and its watcher.
+    if (!value.toLowerCase().endsWith('.css')) {
+      let preset;
+      try { preset = find(value); } catch (e) {
+        if (e.code !== 'CATALOG_INVALID') throw e;
+        return { css: null, pdfOptions: null, source, code: 'CATALOG_INVALID', error: e.message };
+      }
+      if (preset) return guard({ css: preset.css, pdfOptions: preset.pdfOptions, source, name: preset.name || value }, value);
+      if (looksLikePresetName(value)) return { css: null, pdfOptions: null, source, code: 'STYLE_NOT_FOUND', error: `css preset not found: ${value}` };
     }
     const css = path.resolve(base, value);
     if (!isFile(css)) return { css: null, pdfOptions: null, source, code: 'STYLE_NOT_FOUND', error: `css file not found: ${value}` };
