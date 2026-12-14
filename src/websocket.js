@@ -35,8 +35,10 @@ export function setupWebSocket(server) {
   const pending = new Map(); // requestId -> resolve(reply)
   const waiters = new Set(); // () => void, re-checked on every hello
 
+  // 0.6.29: src/styleWatcher.js learns which files are open from this.
+  const watchesChanged = () => wss.emit('mdv:watches');
   const forget = (ws) => {
-    clientWatches.delete(ws);
+    if (clientWatches.delete(ws)) watchesChanged();
     viewers.delete(ws);
     popouts.delete(ws);
   };
@@ -54,6 +56,7 @@ export function setupWebSocket(server) {
           const watches = clientWatches.get(ws);
           watches.clear();
           watches.add(message.path);
+          watchesChanged();
         } else if (message.type === 'hello' && message.role === 'viewer') {
           // 0.6.19: only present windows take shows (an ordinary window
           // carries the file list and other files' tabs).

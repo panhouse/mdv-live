@@ -55,6 +55,19 @@ describe('cli/config: loadConfig', () => {
     assert.strictEqual(config.pdfOptions, path.resolve(dir, 'options/pdf.json'));
   });
 
+  // 0.6.29: `mdv style <folder> report` writes css: "report" (a name);
+  // `mdv convert` turned it into <cwd>/report and failed STYLE_NOT_FOUND.
+  // A name / label / default stays as written — convert resolves it like
+  // `mdv pdf` and the screen (src/styles/presetDirs.js looksLikePresetName
+  // → findPreset); only a path is made absolute.
+  it('keeps a style name, label or default in css as written (not a path)', async () => {
+    for (const value of ['report', '提案書', 'default']) {
+      const dir = await makeTmpDir();
+      await fs.writeFile(path.join(dir, CONFIG_FILENAME), JSON.stringify({ css: value }));
+      assert.strictEqual((await loadConfig(dir)).css, value);
+    }
+  });
+
   it('throws a UsageError naming the file on malformed JSON', async () => {
     const dir = await makeTmpDir();
     const configPath = path.join(dir, CONFIG_FILENAME);

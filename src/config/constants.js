@@ -78,6 +78,14 @@ export const AWAIT_WRITE_FINISH_POLL_MS = 50;
  */
 export const FILES_CHANGED_DEBOUNCE_MS = 200;
 
+/**
+ * 0.6.29 (src/styleWatcher.js): a style change (.mdv/state.json,
+ * mdv.config.json, a preset or project CSS) is coalesced for this long
+ * before open screens are told to re-read their style — `mdv style` writes
+ * state.json by temp file + rename, an editor may save a CSS in two steps.
+ */
+export const STYLE_WATCH_DEBOUNCE_MS = 150;
+
 /** Max slide index accepted by the marpNote PUT route (marpNote/guards.js). */
 export const MAX_SLIDE_INDEX = 1000;
 

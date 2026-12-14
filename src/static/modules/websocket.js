@@ -54,6 +54,7 @@ import { elements } from './dom.js';
 import { saveScrollPosition, restoreScrollPosition } from './utils.js';
 import { FileTreeManager } from './fileTree.js';
 import { applyRenderedFile } from './renderedFile.js';
+import { PdfStyleManager } from './pdfStyle.js';
 
 export const WebSocketManager = {
     _contentRenderer: null,
@@ -152,6 +153,14 @@ export const WebSocketManager = {
                     reply = { ok: false, code: 'SHOW_TIMEOUT', error: String(e && e.message || e) };
                 }
                 this.send({ type: 'show_result', requestId: data.requestId, ...reply });
+            } else if (data.type === 'doc_style') {
+                // 0.6.29 (src/styleWatcher.js): this file's style changed
+                // (`mdv style`, its CSS edited) — swap the CSS only; the
+                // document is not redrawn, so the scroll position stays.
+                const tab = state.tabs[state.activeTabIndex];
+                if (tab && tab.path === data.path) {
+                    state.docStyleReady = PdfStyleManager.syncDocStyle(tab);
+                }
             } else if (data.type === 'files_changed') {
                 // Broadcast to every client (no watch/active-tab gate,
                 // unlike file_update above) — see this module's docstring.

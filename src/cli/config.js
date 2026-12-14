@@ -20,6 +20,7 @@ import path from 'node:path';
 import { atomicWrite } from '../utils/atomicWrite.js';
 import { withLock } from '../concurrency/pathLock.js';
 import { UsageError } from './errors.js';
+import { looksLikePresetName } from '../styles/presetDirs.js';
 
 export const CONFIG_FILENAME = 'mdv.config.json';
 
@@ -34,7 +35,9 @@ const KNOWN_KEYS = ['port', 'depth', 'css', 'pdfOptions', 'open'];
  * - Unknown keys → `console.warn` once, listing all of them, then ignored.
  * - `css` / `pdfOptions` are resolved to absolute paths (relative to
  *   `rootDir`, i.e. relative to the config file itself) so callers never
- *   need to know where the config file lived.
+ *   need to know where the config file lived. 0.6.29: a `css` that is a
+ *   style name, label or `default` (what `mdv style <folder> <name>`
+ *   writes) stays as written — `mdv convert` resolves it like `mdv pdf`.
  * - Recognized keys with the wrong type are silently dropped (treated as
  *   absent) rather than erroring — a config file is optional convenience,
  *   not a strict schema contract.
@@ -74,7 +77,7 @@ export async function loadConfig(rootDir) {
   if (typeof parsed.depth === 'number') config.depth = parsed.depth;
   if (typeof parsed.open === 'boolean') config.open = parsed.open;
   if (typeof parsed.css === 'string') {
-    config.css = path.resolve(rootDir, parsed.css);
+    config.css = looksLikePresetName(parsed.css) ? parsed.css : path.resolve(rootDir, parsed.css);
   }
   if (typeof parsed.pdfOptions === 'string') {
     config.pdfOptions = path.resolve(rootDir, parsed.pdfOptions);

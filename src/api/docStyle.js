@@ -22,6 +22,35 @@ import { mkError, sendError } from '../utils/errors.js';
 import { resolveWithinRoot } from '../utils/path.js';
 import { resolveAutoStyle } from '../styles/autoStyle.js';
 
+/**
+ * What GET /api/doc-style answers for the file at `fullPath` (0.6.29: also
+ * src/styleWatcher.js, which compares answers to tell an open screen that
+ * its style changed — one rule, so "changed" means "the screen would differ").
+ * @returns {Promise<{picked: ReturnType<typeof resolveAutoStyle>|null, answer: {ok: true, source: string, name: string|null, cssText: string|null, pdfOptions: boolean} | {ok: false, code: string, error: string, candidates?: string[]}}>}
+ */
+export async function docStyleFor(fullPath, rootDir) {
+  let content;
+  try {
+    content = await fs.readFile(fullPath, 'utf-8');
+  } catch {
+    return { picked: null, answer: { ok: false, code: 'NOT_FOUND', error: 'File not found' } };
+  }
+  const picked = resolveAutoStyle(fullPath, content, { serverRoot: rootDir });
+  const fail = (code, error, extra = {}) => ({ picked, answer: { ok: false, code, error, ...extra } });
+  if (picked.error) return fail('STYLE_NOT_FOUND', picked.error);
+  if (picked.source === 'undecided') return fail('STYLE_UNDECIDED', 'no style is chosen for this file', { candidates: picked.candidates });
+  let cssText = null;
+  if (picked.css) {
+    if (!picked.css.toLowerCase().endsWith('.css')) return fail('STYLE_NOT_FOUND', 'not a .css file');
+    try {
+      cssText = await fs.readFile(picked.css, 'utf-8');
+    } catch {
+      return fail('STYLE_NOT_FOUND', `css file not found: ${picked.css}`);
+    }
+  }
+  return { picked, answer: { ok: true, source: picked.source, name: picked.name || (picked.css ? null : 'default'), cssText, pdfOptions: !!picked.pdfOptions } };
+}
+
 export function setupDocStyleRoutes(app) {
   app.get('/api/doc-style', async (req, res) => {
     const relativePath = req.query.path;
@@ -30,27 +59,9 @@ export function setupDocStyleRoutes(app) {
     }
     const { valid, fullPath } = await resolveWithinRoot(relativePath, app.locals.rootDir);
     if (!valid) return sendError(res, mkError('ACCESS_DENIED', 'Access denied'));
-    let content;
-    try {
-      content = await fs.readFile(fullPath, 'utf-8');
-    } catch {
-      return sendError(res, mkError('NOT_FOUND', 'File not found'));
-    }
-    const picked = resolveAutoStyle(fullPath, content, { serverRoot: app.locals.rootDir });
-    if (picked.error) return sendError(res, mkError('STYLE_NOT_FOUND', picked.error));
-    if (picked.source === 'undecided') {
-      return sendError(res, mkError('STYLE_UNDECIDED', 'no style is chosen for this file', { candidates: picked.candidates }));
-    }
-    let cssText = null;
-    if (picked.css) {
-      if (!picked.css.toLowerCase().endsWith('.css')) return sendError(res, mkError('STYLE_NOT_FOUND', 'not a .css file'));
-      try {
-        cssText = await fs.readFile(picked.css, 'utf-8');
-      } catch {
-        return sendError(res, mkError('STYLE_NOT_FOUND', `css file not found: ${picked.css}`));
-      }
-    }
-    res.json({ ok: true, source: picked.source, name: picked.name || (picked.css ? null : 'default'), cssText, pdfOptions: !!picked.pdfOptions });
+    const { answer } = await docStyleFor(fullPath, app.locals.rootDir);
+    if (!answer.ok) return sendError(res, mkError(answer.code, answer.error, { candidates: answer.candidates }));
+    res.json(answer);
   });
 }
 
