@@ -335,7 +335,9 @@ test('toolbar diff controls go disabled (not hidden) when the last tab is closed
   // buttons stay MOUNTED — they go `disabled` ("次の変更 0"), they don't
   // vanish (that used to shift the PDF/Style/Review/search controls to
   // their right every time this happened — codex).
-  await page.locator('#tabBar .tab .tab-close').click();
+  // 0.6.18: a single open file has no visible tab bar, so close it the
+  // way a user would then (Cmd/Ctrl+W) instead of clicking the tab's ×.
+  await page.evaluate(() => window.MDV.closeTab(0));
   await expect(page.locator('#content .welcome')).toBeVisible();
   await expect(toggleBtn).toBeVisible();
   await expect(toggleBtn).toBeDisabled();

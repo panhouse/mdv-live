@@ -252,8 +252,10 @@ export const TabManager = {
                 </span>
             </button>
         `).join('');
-        // タブがない時はタブバーを非表示
-        elements.tabBar.style.display = state.tabs.length === 0 ? 'none' : 'flex';
+        // 開いているファイルが1つ以下の時はタブバーを出さない（1枚だけの
+        // タブは切り替え先が無く、本文の上を圧迫するだけ・0.6.18 岡本）。
+        // 2つ目を開いた瞬間に出る。1枚の時の閉じる操作は Cmd+W で残る。
+        elements.tabBar.style.display = state.tabs.length <= 1 ? 'none' : 'flex';
     },
 
     renderActive() {

@@ -104,7 +104,9 @@ mdv -k 12345
 mdv -k -a
 
 # PDFに変換
-mdv convert -i report.md -o report.pdf
+mdv convert report.md                       # 出力は report.pdf
+mdv convert report.md --style report --json # プリセット名で・結果を1行のJSONで
+mdv convert --list-styles                   # 使えるプリセットの一覧
 
 # PDFに変換（CSSとPDF optionsを指定）
 mdv convert \
@@ -155,6 +157,22 @@ mdv convert \
 ```
 
 `src/styles/report.example.css` と `src/styles/report.pdf-options.example.json` はサンプルです。必要に応じて任意の CSS / JSON ファイルを指定してください。
+
+#### プリセット名・`--json`（スクリプト・AI エージェント向け, 0.6.18）
+
+- 入力は `-i` でも第1引数でもよい（`mdv convert doc.md`）。`--css` は `--style` の別名。
+- `--style <名前>` は **プリセットフォルダ**（`$MDV_STYLES_DIR` → `~/.mdv/styles` の順）の `<名前>.css` を使い、
+  同じフォルダの `pdf-options-<名前>.json`（無ければ末尾の `-xxx` を外した名前 → `pdf-options.json`）を自動で組み合わせる。
+  `--pdf-options` を明示すればそちらが勝つ。`/` を含む値や `.css` で終わる値は常にファイルパス。
+- `--json` は標準出力に1行だけ `{"ok","input","output","style","pdfOptions","bytes","pages","fresh"}` を出す（進行の表示は標準エラー）。
+  `fresh:false` は「この実行で PDF が書かれていない」＝前回の PDF が残っているだけ。
+- 知らないオプションはエラー（以前は黙って無視され、CSS の当たらない PDF ができていた）。
+- `mdv convert --list-styles [--json]` でプリセットと組になる pdf-options の一覧。
+
+```bash
+mdv convert doc.md --style onepager --json
+# {"ok":true,"output":"/…/doc.pdf","style":"/…/onepager.css","pdfOptions":"/…/pdf-options-onepager.json","pages":1,"fresh":true,…}
+```
 
 ### Web UI
 

@@ -49,7 +49,8 @@ function showHelp() {
 MDV - Markdown Viewer with file tree + live preview + Marp support
 
 Usage: mdv [options] [path]
-       mdv convert -i <file.md> -o <file.pdf>
+       mdv convert <file.md> [-o file.pdf] [--style <preset|file.css>] [--json]
+       mdv convert --list-styles [--json]   List CSS presets (name, css, paired pdf-options)
 
 Arguments:
   path                Directory or file path to view (default: current directory)
@@ -76,7 +77,7 @@ Examples:
   mdv                          Start viewer in current directory
   mdv /path/to/dir             Start viewer in specified directory
   mdv README.md                Open specific file
-  mdv convert -i s.md -o s.pdf Convert markdown to PDF
+  mdv convert s.md --style report --json   Markdown to PDF with a preset, JSON result
   mdv -p 3000                  Start on port 3000
   mdv -l                       List running servers
   mdv -k -a                    Stop all servers
@@ -206,7 +207,10 @@ async function runViewer({ values, positionals }) {
 export const commands = {
   convert: {
     options: CONVERT_OPTIONS,
-    allowPositionals: false,
+    allowPositionals: true,
+    // 0.6.18: unknown options are an error for convert — `--css` used to be
+    // dropped silently and the PDF came out with the default style.
+    strict: true,
     help: showConvertHelp,
     run: runConvert,
   },
@@ -234,7 +238,7 @@ export function parseCommandArgs(command, argv) {
       args: argv,
       options: command.options,
       allowPositionals: command.allowPositionals,
-      strict: false,
+      strict: command.strict === true,
     });
   } catch (err) {
     throw new UsageError(`Error parsing arguments: ${err.message}`, { showHelp: command.help });

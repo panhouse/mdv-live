@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.18] - 2026-12-14
+
+### Added — コードブロックを別ウィンドウに取り出す
+
+- md の各コードブロック（`<pre>`。mermaid は除く）の右上に、マウスを乗せると出るボタン。
+  押すとそのブロックだけを別ウィンドウ（`/static/popout.html`）で開き、**元のファイルが変わると追従**する
+  （自分で WebSocket の `watch` を張るので、本体のウィンドウを閉じても追従を続ける）。
+  同じブロックをもう一度押すと同じウィンドウが前に出る（重ねて開かない）。
+- 「何番目のブロックか」は `src/static/lib/blockPopout.js` に1か所（サーバーが返す HTML の N 番目の `<pre>`）。
+  上にコードブロックを足すと番号がずれる（既知の制限）。
+
+### Changed — 開いているファイルが1つの時はタブの帯を出さない
+
+- 1枚だけのタブは切り替え先が無く、本文の上を圧迫するだけだった。2つ目を開くと出る。1つの時に閉じるのは Cmd+W。
+
+### Added / Changed — `mdv convert` を AI エージェントが1コマンドで使える形に
+
+- 入力を第1引数で渡せる（`mdv convert doc.md`）。`--css` は `--style` の別名。
+- `--style <名前>` がプリセットフォルダ（`$MDV_STYLES_DIR` → `~/.mdv/styles`）の CSS を引き、
+  組になる `pdf-options-<名前>.json` を自動で当てる（`--pdf-options` の明示が勝つ）。
+- `--json`：標準出力に結果を1行の JSON で（`output`・使った `style`/`pdfOptions`・`bytes`・`pages`・`fresh`）。
+  `fresh:false` で「前回の PDF が残っているだけ」を見分けられる。
+- `--list-styles [--json]`：使えるプリセットの一覧。
+- **知らないオプションはエラーに**（`--css` などが黙って無視され、CSS の当たらない PDF ができていた）。
+  `--pdf-options` に JSON の文字列を渡した時のエラー文を「ファイルのパスを渡す」と言う形に。
+
+### Security — 待受を 127.0.0.1 に限定（2026-10-24 に main へ入っていた未公開の修正）
+
+- 読み取りの API（`/api/tree`・`/raw`）は Host を見ないため、同じ Wi-Fi の人が配信中のフォルダを一覧・取得できた。
+  `server.listen(port, BIND_HOST)`（`src/config/constants.js`）で localhost だけに。
+
 ## [0.6.17] - 2026-07-13
 
 ### Fixed — Reviewモードの変更ハイライトが数回の編集で消えていた（重大）

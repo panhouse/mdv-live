@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MDV - ブロック</title>
+    <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
+    <link id="hljs-theme" rel="stylesheet" href="/static/vendor/highlight/github.min.css">
+    <link rel="stylesheet" href="/static/styles.css">
+    <!-- KEEP IN SYNC: 'mdv-theme' === modules/constants.js STORAGE_KEYS.THEME
+         (same FOUC-prevention snippet as index.html). -->
+    <script>
+        (function() {
+            var theme = localStorage.getItem('mdv-theme') || 'light';
+            document.documentElement.dataset.theme = theme;
+        })();
+    </script>
+    <script src="/static/vendor/highlight.min.js"></script>
+    <style>
+        /* styles.css is the main app's sheet (body: 100vh/overflow hidden);
+           this window is a plain scrolling page around one block. */
+        body { height: auto; min-height: 100vh; overflow: auto; }
+        .popout-header {
+            position: sticky; top: 0; z-index: 1;
+            display: flex; align-items: center; gap: 10px;
+            padding: 6px 14px;
+            font-size: 12px;
+            color: var(--text-muted);
+            background: var(--bg-secondary);
+            border-bottom: 1px solid var(--border);
+        }
+        .popout-header .name { color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .popout-header .spacer { flex: 1; }
+        .popout-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); flex: none; }
+        .popout-dot.live { background: #3fb950; }
+        .popout-body { padding: 14px; }
+        .popout-body.markdown-body { max-width: none; }
+        .popout-body pre { margin: 0; }
+        .popout-missing { padding: 24px; color: var(--text-muted); }
+    </style>
+</head>
+<body>
+    <div class="popout-header">
+        <span class="popout-dot" id="popoutDot" title="元のファイルの変更に追従"></span>
+        <span class="name" id="popoutName"></span>
+        <span class="spacer"></span>
+        <span id="popoutStatus"></span>
+    </div>
+    <div class="popout-body markdown-body" id="popoutBody"></div>
+
+    <script type="module">
+        // 0.6.18: one code block of a markdown file in its own window
+        // (opened by modules/popoutButtons.js). Block numbering rule and
+        // the block picker are shared with the main window via
+        // lib/blockPopout.js. Follows the file over its own WebSocket
+        // `watch` (the same server-pushed file_update the main window
+        // gets), so it keeps updating even after the main window closes.
+        import { pickBlock } from '/static/lib/blockPopout.js';
+        import { HLJS_THEMES } from '/static/modules/constants.js';
+
+        const params = new URLSearchParams(location.search);
+        const path = params.get('path') || '';
+        const index = Number.parseInt(params.get('block') || '', 10);
+        const body = document.getElementById('popoutBody');
+        const dot = document.getElementById('popoutDot');
+        const statusEl = document.getElementById('popoutStatus');
+        const parser = new DOMParser();
+        const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+        document.getElementById('hljs-theme').href = HLJS_THEMES[theme];
+
+        const fileName = path.split('/').pop();
+        document.getElementById('popoutName').textContent = `${path}  ·  ブロック ${index + 1}`;
+        document.title = `${fileName} ブロック ${index + 1} - MDV`;
+
+        function show(html) {
+            const pre = pickBlock(html, index, parser);
+            if (!pre) {
+                body.innerHTML = '';
+                const p = document.createElement('p');
+                p.className = 'popout-missing';
+                p.textContent = 'このブロックは元のファイルにもうありません。';
+                body.appendChild(p);
+                return;
+            }
+            const y = window.scrollY;
+            const x = window.scrollX;
+            body.replaceChildren(document.importNode(pre, true));
+            body.querySelectorAll('pre code').forEach((el) => {
+                if (window.hljs) window.hljs.highlightElement(el);
+            });
+            window.scrollTo(x, y);
+            const now = new Date();
+            statusEl.textContent = `更新 ${now.toLocaleTimeString('ja-JP')}`;
+        }
+
+        async function load() {
+            const res = await fetch('/api/file?path=' + encodeURIComponent(path));
+            const data = await res.json();
+            if (!res.ok || typeof data.content !== 'string') {
+                statusEl.textContent = data.error || '読み込めませんでした';
+                return;
+            }
+            show(data.content);
+        }
+
+        let retry = 0;
+        function connect() {
+            const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const ws = new WebSocket(`${protocol}//${location.host}/ws`);
+            ws.onopen = () => {
+                retry = 0;
+                dot.classList.add('live');
+                ws.send(JSON.stringify({ type: 'watch', path }));
+                // Anything written while we were disconnected.
+                load();
+            };
+            ws.onmessage = (event) => {
+                let data;
+                try { data = JSON.parse(event.data); } catch { return; }
+                if (data.type === 'file_update' && data.path === path && typeof data.content === 'string') {
+                    show(data.content);
+                }
+            };
+            ws.onclose = () => {
+                dot.classList.remove('live');
+                retry = Math.min(retry + 1, 6);
+                setTimeout(connect, 500 * 2 ** retry);
+            };
+        }
+
+        connect();
+    </script>
+</body>
+</html>

@@ -606,6 +606,32 @@ body.sidebar-dragging .main {
 
 .code-view-container { max-width: 100%; }
 
+/* 0.6.18 block pop-out (modules/popoutButtons.js): the button lives in a
+   wrapper, not the <pre>, so it stays put while a wide block scrolls. */
+.pre-popout-wrap { position: relative; }
+.block-popout-btn {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    color: var(--text-muted);
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.12s;
+}
+.block-popout-btn svg { width: 15px; height: 15px; }
+.pre-popout-wrap:hover .block-popout-btn,
+.block-popout-btn:focus-visible { opacity: 1; }
+.block-popout-btn:hover { color: var(--text-primary); }
+
 .markdown-body table { margin-bottom: 16px; border-collapse: collapse; width: 100%; }
 .markdown-body table th, .markdown-body table td { padding: 8px 16px; border: 1px solid var(--border); }
 .markdown-body table th { background: var(--bg-secondary); font-weight: 600; }
@@ -1265,7 +1291,7 @@ li.diff-removed-inline { list-style: none; }
         padding: 0 !important;
     }
 
-    .sidebar, .resize-handle, .toolbar, .tab-bar, .pdf-style-panel {
+    .sidebar, .resize-handle, .toolbar, .tab-bar, .pdf-style-panel, .block-popout-btn {
         display: none !important;
     }
 
