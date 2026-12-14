@@ -150,13 +150,12 @@ async function refreshCurrentTab() {
 
 async function init() {
     // Wire forward references broken by ESM extraction: theme.js
-    // and pdfStyle.js were pulled out of this file in Stage 3b,
+    // was pulled out of this file in Stage 3b,
     // but they still need to trigger a re-render via TabManager
     // (which moved to modules/tabs.js in Stage 3e). Instead of an
     // import cycle, each module exposes a setRenderActive(fn) setter that
     // we call once here. See modules/theme.js docstring.
     ThemeManager.setRenderActive(() => TabManager.renderActive());
-    PdfStyleManager.setRenderActive(() => TabManager.renderActive());
 
     // websocket.js was pulled out of this file in Stage 3c but still
     // needs to call into ContentRenderer/InlineNotesPanel/PresenterView
@@ -191,9 +190,9 @@ async function init() {
     WebSocketManager.setUnreadBadgesManager(UnreadBadgesManager);
 
     // modules/diffReview.js needs to react to every tab activation (open/
-    // switch/close-then-reselect) and to the theme/PDF-style re-renders
+    // switch/close-then-reselect) and to the theme re-renders
     // that also funnel through TabManager.renderActive() (see editor.js's
-    // hide() and the ThemeManager/PdfStyleManager wiring above) — but
+    // hide() and the ThemeManager wiring above) — but
     // tabs.js is out of this feature's file scope, so rather than add a
     // setter inside it, wrap the one method every content re-render already
     // goes through. This is the same forward-reference idea as
@@ -287,7 +286,6 @@ async function init() {
         review: ReviewModeManager,
         editor: EditorManager
     });
-    PdfStyleManager.init();
     SidebarManager.init();
     ResizeHandler.init();
     EditorManager.init();
@@ -326,9 +324,6 @@ async function init() {
         const infoResponse = await MDVApi.fetchInfo();
         const info = await infoResponse.json();
         state.rootPath = info.rootPath;
-        // mdv.config.json の css/pdfOptions を Style パネルの初期値に
-        // （ユーザーがパネルで設定済みなら何もしない）。
-        PdfStyleManager.applyConfigDefaults(info.pdfStyleDefaults);
     } catch (e) {
         console.error('Failed to fetch server info:', e);
     }
