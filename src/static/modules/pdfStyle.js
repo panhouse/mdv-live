@@ -10,6 +10,7 @@
 import { state } from './state.js';
 import { elements } from './dom.js';
 import { scopeCss } from '../lib/scopeCss.js';
+import { keepPlace } from '../lib/scrollAnchor.js';
 
 // Which file the <style id="doc-style-css"> belongs to. 0.6.21: kept in
 // memory, not as a data-path attribute — the present window is shown to the
@@ -45,8 +46,11 @@ export const PdfStyleManager = {
         }
         if (state.tabs[state.activeTabIndex] !== tab) return; // switched meanwhile
         const current = document.getElementById(this.docStyleId);
+        // 0.6.30: a style swap keeps the block the reader was looking at at
+        // the same height (lib/scrollAnchor.js), not the same scrollTop.
+        const swap = (fn) => keepPlace(elements.content, elements.content.querySelector('.markdown-body'), fn);
         if (!data.ok) {
-            if (current) current.remove();
+            if (current) swap(() => current.remove());
             this.docStyle = { source: data.code === 'STYLE_UNDECIDED' ? 'undecided' : 'error', name: null };
             if (data.code === 'STYLE_NOT_FOUND') {
                 // 0.6.19: never a path on screen (the CLI's JSON has details)
@@ -57,7 +61,7 @@ export const PdfStyleManager = {
         }
         this.docStyle = { source: data.source, name: data.name, pdfOptions: !!data.pdfOptions };
         if (!data.cssText) {
-            if (current) current.remove();
+            if (current) swap(() => current.remove());
             return;
         }
         // 0.6.19: compare the CSS itself — two styles with the same name
@@ -69,8 +73,10 @@ export const PdfStyleManager = {
         style.dataset.name = data.name || '';
         docStyleOwner.set(style, tab.path);
         style.textContent = scoped;
-        if (current) current.replaceWith(style);
-        else document.head.appendChild(style);
+        swap(() => {
+            if (current) current.replaceWith(style);
+            else document.head.appendChild(style);
+        });
     },
 
     /** The print button should ask the server for the file's own style. */

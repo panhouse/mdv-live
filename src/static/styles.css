@@ -425,9 +425,8 @@ body.present-mode .content .markdown-body.pdf-style-preview {
     margin-left: auto !important;
     margin-right: auto !important;
 }
-/* Wide code blocks never wrap (a tree would break); modules/presentView.js
-   shrinks the font to the box, and only below the floor scrolls sideways
-   with a scrollbar that stays visible. */
+/* Wide code blocks are measured unwrapped; lib/codeFit.js shrinks the font
+   a little to the box and below the floor wraps them (pre.code-wrap). */
 body.present-mode .markdown-body pre,
 body.present-mode .markdown-body pre code {
     white-space: pre !important;
@@ -440,10 +439,60 @@ body.present-mode .markdown-body pre { overflow-x: auto !important; }
    never reaches the <pre>, presentView measures "fits", and the right side
    is clipped inside the code (dogfood 2026-12-14, the 271 tree at 900px). */
 body.present-mode .markdown-body pre code { overflow: visible !important; }
-body.present-mode .markdown-body pre.present-code-scroll::-webkit-scrollbar { height: 10px; }
-body.present-mode .markdown-body pre.present-code-scroll::-webkit-scrollbar-thumb {
-    background: var(--scrollbar-hover);
-    border-radius: 5px;
+
+/* 0.6.30: what the other side reads — the present window and a pop-out
+   (body.popout-page) — on a meeting-room monitor. A document's style is
+   written for A4 (table 9.5pt, code 9pt, a black code block); on screen
+   that is too small and the black block outshines the conclusion. These
+   rules are screen-only (@media screen, and styles.css never reaches the
+   PDF: `mdv pdf` renders the style's CSS by itself), so a PDF keeps its
+   page breaks. Selectors outrank the scoped style (`.markdown-body
+   .pdf-style-preview x`) without !important. */
+@media screen {
+    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview table { font-size: max(15px, 0.95em); }
+    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview :is(th, td) { font-size: inherit; }
+    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview pre {
+        font-size: max(14px, 0.875em);
+        line-height: 1.6;
+        background: var(--bg-secondary);
+        color: var(--text-primary);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+    }
+    :is(body.present-mode, body.popout-page) .markdown-body.pdf-style-preview pre code { font-size: inherit; color: inherit; }
+    /* The viewer's own GitHub-like h1/h2 underline is not part of a
+       document's style (its PDF has none): with a style on, the style
+       decides. :where() keeps this at the scoped style's weight, so a style
+       that draws its own underline (report.css h1) still wins. */
+    :where(html:has(#doc-style-css) body:is(.present-mode, .popout-page)) .markdown-body.pdf-style-preview :is(h1, h2) {
+        border-bottom: 0;
+    }
+}
+/* A tree too wide for the box even at the smallest font (lib/codeFit.js)
+   wraps; each line keeps its branch marks in a column of their own, so the
+   wrapped text stays to the right of them. */
+.markdown-body pre .code-wrap-line { display: flex; }
+.markdown-body pre .code-wrap-lead {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    white-space: pre;
+}
+.markdown-body pre .code-wrap-cont { flex: 1 1 0; min-height: 0; height: 0; overflow: hidden; }
+.markdown-body pre .code-wrap-cont .hide { visibility: hidden; }
+.markdown-body pre .code-wrap-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+body.present-mode .markdown-body pre.code-wrap,
+body.present-mode .markdown-body pre.code-wrap code,
+body.popout-page .markdown-body pre.code-wrap,
+body.popout-page .markdown-body pre.code-wrap code {
+    white-space: pre-wrap !important;
+    overflow-wrap: anywhere !important;
+    overflow-x: hidden !important;
 }
 
 .status {
