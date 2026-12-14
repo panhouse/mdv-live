@@ -15,7 +15,7 @@
  * 5. ~/projects itself a link: `mdv style <folder>` works, and the style
  *    `mdv style <md>` chose is the one `mdv show` uses
  * 6. HTML headings (<h1> in a cover block): the CLI's heading path is the one
- *    the pop-out page builds from the DOM (tests/e2e/32-html-heading-popout.spec.js
+ *    the pop-out page builds from the DOM (tests/e2e/33-html-heading-popout.spec.js
  *    opens the URL)
  */
 

@@ -16,6 +16,7 @@
 
 import { createServer as createNetServer } from 'node:net';
 import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
 
 import open from 'open';
 
@@ -57,6 +58,7 @@ Usage: mdv [options] [path]
        mdv convert --list-styles [--json]   List CSS presets (name, css, paired pdf-options)
 
 For scripts / AI agents (one line out, --json for a JSON line):
+       AI agents: read this guide first → ${fileURLToPath(new URL('../../docs/agent.md', import.meta.url))}
        mdv show <file> [--heading <text>] [--style <name>] [--open|--popout] [--json]
                                                      Show the file (see mdv show -h)
        mdv pdf <file> [--style <name>] [-o out.pdf] [--json]   PDF with the file's style

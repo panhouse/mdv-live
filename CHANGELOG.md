@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 0.7.0 の前の CLI とサーバーの点検の6件（別の案件を出す・書く・落ちる）。サーバーが動いている番号で2台目の `mdv <フォルダ> --no-browser -p <番号>` を立てると `EADDRINUSE` で落ちていた（空きの判定が `[::]` で listen し、macOS では `127.0.0.1` が使用中でも空きと見ていた）→ サーバーと同じ `127.0.0.1` で判定し、次の番号へ進む（mdv 以外が使う番号での `mdv show` も同じ）。CSS の隣の `pdf-options-<名前>.json`／`pdf-options.json` が別の案件へのリンクでも使われていた（画面の PDF のボタンも）、`mdv pdf --pdf-options` に案件の境の検査が無かった → どちらも案件かスタイルの置き場の中だけ（外は `STYLE_NOT_FOUND`／`OUTSIDE_PROJECT`）。案件 A の中の別の案件 B へのリンク越しの md に、`mdv show` が B 全体のサーバーを立て、`mdv pdf` が B の PDF を上書きし、`mdv style` が A の設定として成功していた／別の案件へのリンクの下のサブフォルダで `mdv style`・`mdv pdf --style` が B に `.mdv/state.json` を書いていた → リンクの先が別の案件なら `mdv style`・`mdv show`・`mdv pdf` は `OUTSIDE_PROJECT` で何もしない（実体のパスで打ち直す）。`~/projects` 自体がリンクの環境で `mdv style <フォルダ>` が常に `OUTSIDE_PROJECT`、`mdv style <md>` で決めたスタイルが `mdv show` で外れていた → リンクの先のパスも同じ案件と見る。HTML の見出し（表紙の `<div><h1>…</h1></div>`）を含む md で `--heading … --popout`（`--url-only` も）が開けない URL を返していた → 見出しの道筋に HTML の見出しも数える（別ウィンドウが DOM の見出しを全部数えるのに合わせる。`--heading` の候補には入れない）。
 
+## [0.6.39] - 2026-12-14
+
+### Fixed
+
+- 通常画面・見せる画面・別ウィンドウで、本文の `<style>`、`@layer` などの宣言直後の規則、固定配置が文書の枠を越えて操作や警告を隠す問題を修正。画面では `@import` を除き、PDF の処理は維持。`mdv styles new --from` でも `標準` と CSS パスを使えるようにし、`mdv --help` から CSS 編集時の注意をまとめた同梱ガイドへ案内する。
+
 ## [0.6.37] - 2026-12-14
 
 ### Fixed

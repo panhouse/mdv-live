@@ -33,7 +33,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { isMarp } from '../rendering/markdown.js';
-import { checkSameProject, resolveAutoStyle } from '../styles/autoStyle.js';
+import { checkSameProject, projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
 import { checkStateFile, forgetStyle, rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
 import { findPreset, pairedPdfOptions, presetDirs, styleChoices } from '../styles/presetDirs.js';
 import { atomicWrite } from '../utils/atomicWrite.js';
@@ -94,7 +94,7 @@ Usage: mdv styles [--json]
        mdv styles new <name> --from <style> [--label <word>] [--for <what for>] [--json]
 
   --json  {ok,dirs,styles:[{name,label,aliases,for,css,pdfOptions}]}
-  --style takes the name or the label (e.g. 提案書).
+  --from  name, label, alias, default (標準) or CSS path in the current project or style folders.
   new     copies <style>'s CSS (and its paired pdf-options) to <name> in the
           style folder ($MDV_STYLES_DIR, else ~/.mdv/styles), adds the label /
           what-for to styles.json there, and answers {ok,name,css,pdfOptions,...}
@@ -386,8 +386,18 @@ export async function createPreset({ name, from, label, forText }, { env = proce
     const byLabel = findPreset(label, dirs);
     if (byLabel) throw new StyleError('STYLE_EXISTS', `the label ${label} already names the style ${byLabel.name}`);
   }
-  const source = from === 'default' ? { name: 'default', css: null, pdfOptions: null } : findPreset(from, dirs);
-  if (!source) throw new StyleError('STYLE_NOT_FOUND', `style not found: ${from} (see: mdv styles)`);
+  // No target Markdown here: use the same boundary as `mdv style .`.
+  const source = resolveStyleOption(path.resolve(CONFIG_FILENAME), from, {
+    home, dirs, find: (value) => findPreset(value, dirs),
+  });
+  if (!source.ok) throw new StyleError(source.code || 'STYLE_NOT_FOUND', source.error);
+  if (!source.preset && source.pdfOptions) {
+    const roots = [projectRoot(process.cwd(), { home }), ...dirs];
+    const pdf = realpathOr(source.pdfOptions);
+    if (!roots.some(root => under(realpathOr(root), pdf))) {
+      throw new StyleError('STYLE_NOT_FOUND', `pdf-options outside the project: ${from}`);
+    }
+  }
 
   const dir = env.MDV_STYLES_DIR ? path.resolve(env.MDV_STYLES_DIR) : path.join(home, '.mdv', 'styles');
   await fs.promises.mkdir(dir, { recursive: true });

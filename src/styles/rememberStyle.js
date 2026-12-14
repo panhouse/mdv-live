@@ -121,7 +121,7 @@ export function readRememberedStyle(mdPath, opts = {}) {
  *          | {ok: false, error: string, code?: 'CATALOG_INVALID'}}
  *   css = absolute CSS (null = built-in default)
  */
-export function resolveStyleOption(mdPath, style, { find = findPreset, home } = {}) {
+export function resolveStyleOption(mdPath, style, { find = findPreset, home, dirs } = {}) {
   if (isDefaultStyle(style)) return { ok: true, name: 'default', css: null, pdfOptions: null, preset: true };
   if (!String(style).toLowerCase().endsWith('.css')) {
     let preset;
@@ -141,7 +141,7 @@ export function resolveStyleOption(mdPath, style, { find = findPreset, home } = 
   // 0.6.20: the same real-path check as the automatic choice (autoStyle.js)
   // — a CSS outside the project or the style folders is refused, and so
   // never remembered.
-  const allowed = [projectRoot(path.dirname(mdPath), home ? { home } : {}), ...presetDirs(home ? { home } : {})].map(realpathOr);
+  const allowed = [projectRoot(path.dirname(mdPath), home ? { home } : {}), ...(dirs ?? presetDirs({ home }))].map(realpathOr);
   const real = realpathOr(css);
   if (!css.toLowerCase().endsWith('.css') || !allowed.some((root) => { const rel = path.relative(root, real); return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel); })) {
     return { ok: false, error: `css outside the project: ${style}` };

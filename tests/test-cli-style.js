@@ -78,6 +78,40 @@ describe('mdv style / mdv styles new', () => {
     await fs.writeFile(md('02_議事録/sub/m.md'), '# M\n');
   });
 
+  it('styles new accepts 標準 just like style', async () => {
+    assert.equal((await run([md('a.md'), '標準'])).code, 0);
+    const { code, out } = await runNew('plain', { from: '標準' });
+    assert.equal(code, 0, out.error);
+    assert.equal(out.from, 'default');
+    assert.match(await fs.readFile(out.css, 'utf8'), /built-in default/);
+  });
+
+  it('styles new accepts a project CSS path and copies its paired PDF options', async () => {
+    await fs.writeFile(md('blue.css'), 'h1{color:blue}');
+    await fs.writeFile(md('pdf-options-blue.json'), '{"landscape":true}');
+    assert.equal((await run([md('a.md'), md('blue.css')])).code, 0);
+    const previous = process.cwd();
+    process.chdir(project);
+    try {
+      for (const [name, from] of [['abs', md('blue.css')], ['rel', './blue.css']]) {
+        const { code, out } = await runNew(name, { from });
+        assert.equal(code, 0, out.error);
+        assert.equal(await fs.readFile(out.css, 'utf8'), 'h1{color:blue}');
+        assert.deepEqual(await readJson(out.pdfOptions), { landscape: true });
+      }
+      await fs.writeFile(path.join(dir, 'outside.css'), 'body{}');
+      await fs.symlink(path.join(dir, 'outside.css'), md('link.css'));
+      assert.equal((await runNew('bad', { from: 'link.css' })).out.code, 'STYLE_NOT_FOUND');
+      assert.equal(await exists(path.join(presets, 'bad.css')), false);
+      await fs.writeFile(md('linked.css'), 'p{}');
+      await fs.symlink(path.join(dir, 'outside.css'), md('pdf-options-linked.json'));
+      assert.equal((await runNew('badpair', { from: 'linked.css' })).out.code, 'STYLE_NOT_FOUND');
+      assert.equal(await exists(path.join(presets, 'badpair.css')), false);
+    } finally {
+      process.chdir(previous);
+    }
+  });
+
   it('reads the style a file gets and why (nothing chosen → default 標準)', async () => {
     const r = await run([md('a.md')]);
     assert.strictEqual(r.code, 0);
