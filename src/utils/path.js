@@ -101,3 +101,15 @@ export async function resolveWithinRoot(relativePath, rootDir) {
   }
   return { valid: true, fullPath: path.join(rootDir, relativePath) };
 }
+
+/**
+ * True when `fullPath` names the served folder itself (".", "./", "a/..").
+ * 0.7.4: delete/move of the root answered success and removed the whole
+ * folder — routes that remove or rename refuse it (ROOT_FORBIDDEN).
+ * @param {string} fullPath - Absolute path (from resolveWithinRoot)
+ * @param {string} rootDir - Root directory
+ * @returns {boolean}
+ */
+export function isRootPath(fullPath, rootDir) {
+  return path.resolve(fullPath) === path.resolve(rootDir);
+}

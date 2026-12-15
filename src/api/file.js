@@ -17,7 +17,7 @@ import mime from 'mime-types';
 import { getFileType } from '../utils/fileTypes.js';
 import { renderFile } from '../rendering/index.js';
 import { renderXlsxPreview, renderPptxPreview, renderDocxPreview } from '../rendering/office.js';
-import { resolveWithinRoot } from '../utils/path.js';
+import { resolveWithinRoot, isRootPath } from '../utils/path.js';
 import { escapeHtml } from '../utils/html.js';
 import { mkError, sendError, ERROR_STATUS } from '../utils/errors.js';
 import { atomicWrite } from '../utils/atomicWrite.js';
@@ -338,6 +338,9 @@ export function setupFileRoutes(app, options = {}) {
     if (!valid) {
       return sendError(res, mkError('ACCESS_DENIED', 'Access denied'));
     }
+    if (isRootPath(fullPath, rootDir)) {
+      return sendError(res, mkError('ROOT_FORBIDDEN', 'The open folder itself cannot be deleted'));
+    }
 
     await withLock(fullPath, async () => {
       try {
@@ -395,6 +398,9 @@ export function setupFileRoutes(app, options = {}) {
 
     if (!sourceResult.valid || !destResult.valid) {
       return sendError(res, mkError('ACCESS_DENIED', 'Access denied'));
+    }
+    if (isRootPath(sourceResult.fullPath, rootDir) || isRootPath(destResult.fullPath, rootDir)) {
+      return sendError(res, mkError('ROOT_FORBIDDEN', 'The open folder itself cannot be moved or replaced'));
     }
 
     // Serialized on the source path (the identity of the entity being
