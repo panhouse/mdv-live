@@ -31,6 +31,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { isMarp } from '../rendering/marpDetect.js';
 import { checkSameProject, findProject, projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
@@ -100,7 +101,8 @@ Usage: mdv styles [--json]
   --json  {ok,dirs,styles:[{name,label,aliases,for,slides,css,pdfOptions}]}
   --from  name, label, alias, default (標準) or CSS path in the current project or style folders.
   new     copies <style>'s CSS (and its paired pdf-options) to <name> in the
-          style folder ($MDV_STYLES_DIR, else ~/.mdv/styles), adds the label /
+          style folder ($MDV_STYLES_DIR, else ~/.mdv/styles) — from default:
+          the package's sample CSS (and PDF options) to edit —, adds the label /
           what-for to styles.json there, and answers {ok,name,css,pdfOptions,...}
           — then edit that CSS. An existing name or label is never overwritten
           (STYLE_EXISTS).
@@ -355,6 +357,14 @@ async function styleFolder(dir, style, unset, { homeOpt, autoOpts, find, dirs, h
 }
 
 const PRESET_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+/**
+ * 0.8.0: a copy of the built-in default starts from the package's sample
+ * (a plain look: no logo, no names) instead of an empty file — the agent
+ * edits it instead of first looking for how a style is written.
+ */
+const SAMPLES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'styles');
+const SAMPLE_CSS = { document: 'report.example.css', slides: 'slides.example.css' };
+const SAMPLE_PDF_OPTIONS = 'report.pdf-options.example.json';
 const LOCK_WAIT_MS = 10000;
 const LOCK_STALE_MS = 30000;
 
@@ -457,19 +467,24 @@ export async function createPreset({ name, from, label, forText, slides = false 
   };
   if (Object.hasOwn(readCatalog(), name)) throw new StyleError('STYLE_EXISTS', `${catalogFile} already has ${name} (not overwritten)`);
 
-  const cssText = source.css ? fs.readFileSync(source.css, 'utf-8') : `/* ${name} - based on the built-in default */\n`;
+  // 0.7.3: a style for Marp decks (src/styles/autoStyle.js)
+  const forSlides = slides || source.slides === true;
+  const sample = (file) => fs.readFileSync(path.join(SAMPLES_DIR, file), 'utf-8');
+  const cssText = source.css
+    ? fs.readFileSync(source.css, 'utf-8')
+    : `/* ${name} - a copy of the built-in default: the package's sample ${forSlides ? 'slide ' : ''}style, to edit */\n\n${sample(forSlides ? SAMPLE_CSS.slides : SAMPLE_CSS.document)}`;
   // The copy prints like its source: its own pdf-options, or — when the
   // source had none but this folder would pair another one with the new
-  // name — an empty one (= built-in defaults).
+  // name — an empty one (= built-in defaults). 0.8.0: a document copy of
+  // the built-in default gets the sample's PDF options (a deck's PDF has none).
   let pdfText = null;
   if (source.pdfOptions) pdfText = fs.readFileSync(source.pdfOptions, 'utf-8');
+  else if (!source.css && !forSlides) pdfText = sample(SAMPLE_PDF_OPTIONS);
   else if (pairedPdfOptions(dir, name)) pdfText = '{}\n';
 
   const forLine = forText || `copy of ${source.name}`;
   const entry = { for: forLine };
   if (label) entry.label = label;
-  // 0.7.3: a style for Marp decks (src/styles/autoStyle.js)
-  const forSlides = slides || source.slides === true;
   if (forSlides) entry.slides = true;
   // the whole write under one lock (this process + other processes), so
   // two `styles new` never drop each other's styles.json entry, and a

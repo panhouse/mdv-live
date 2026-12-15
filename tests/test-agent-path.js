@@ -19,6 +19,9 @@
  *     had to choose a style file by file).
  * C7  PDF_FAILED carries the reason in the JSON error (it was on stderr only).
  *     Red without the fix: error is "PDF conversion failed (details on stderr)".
+ * C2  `mdv styles new <name> --from default` gives a CSS with content to
+ *     edit (the package's sample), and a document style its PDF options.
+ *     Red without the fix: the CSS is one comment line, no PDF options.
  */
 
 import { after, before, describe, it } from 'node:test';
@@ -30,7 +33,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { buildUrl, runShow } from '../src/cli/show.js';
-import { runStyle } from '../src/cli/style.js';
+import { runStyle, runStyles } from '../src/cli/style.js';
 import { runConvertJson } from '../src/cli/convert.js';
 
 const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'mdv.js');
@@ -302,5 +305,40 @@ describe('C7 PDF_FAILED says why in the JSON error', () => {
     const missing = await run(md, { exportMarpPdf: async () => { const e = new Error('marp-cli is not installed'); e.code = 'PDF_TOOL_UNAVAILABLE'; throw e; } });
     assert.strictEqual(missing.out.code, 'PDF_FAILED');
     assert.match(missing.out.error, /marp-cli is not installed[\s\S]*npm install --include=optional/);
+  });
+});
+
+describe('C2 a copy of default is a sample to edit, not an empty file', () => {
+  let home;
+  let presets;
+  before(async () => {
+    home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-c2-')));
+    presets = path.join(home, 'presets');
+  });
+  after(async () => { await fs.rm(home, { recursive: true, force: true }); });
+
+  async function make(name, values) {
+    const lines = [];
+    const code = await runStyles({ values: { json: true, from: 'default', ...values }, positionals: ['new', name] }, { write: (l) => lines.push(l), home, env: { MDV_STYLES_DIR: presets } });
+    return { code, out: JSON.parse(lines[0]) };
+  }
+  const rules = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}]+\{[^{}]*:[^{}]*\}/g) || [];
+
+  it('a document style: CSS rules for the body, headings and tables, and a PDF options file that exists', async () => {
+    const r = await make('mine', {});
+    assert.strictEqual(r.code, 0, JSON.stringify(r.out));
+    const css = await fs.readFile(r.out.css, 'utf-8');
+    assert.ok(rules(css).length > 5, css);
+    for (const sel of [/\bbody\s*\{/, /\bh1\b/, /\btable\b/]) assert.match(css, sel);
+    assert.ok(r.out.pdfOptions, 'pdfOptions');
+    assert.strictEqual(typeof JSON.parse(await fs.readFile(r.out.pdfOptions, 'utf-8')).format, 'string');
+  });
+
+  it('a slide style (--slides): CSS rules for a slide (section)', async () => {
+    const r = await make('deck', { slides: true });
+    assert.strictEqual(r.code, 0, JSON.stringify(r.out));
+    const css = await fs.readFile(r.out.css, 'utf-8');
+    assert.ok(rules(css).length > 3, css);
+    assert.match(css, /\bsection\s*\{/);
   });
 });

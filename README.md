@@ -142,7 +142,7 @@ mdv -v                       # 版
 
 # スタイル（画面と PDF が同じ物を使う）
 mdv styles                                       # 選べるスタイル（入れた直後は default＝標準 だけ）
-mdv styles new proposal --from default --label 提案書   # スタイルを写して作る（その CSS を直して使う）
+mdv styles new proposal --from default --label 提案書   # スタイルを写して作る（default からはサンプルの中身が入る。その CSS を直して使う）
 mdv style 04_提案/提案.md                         # このファイルに今効くスタイルと理由
 mdv style 04_提案/提案.md 提案書                   # このファイルのスタイルを決める
 mdv style 04_提案 提案書                           # このフォルダの md 全部の既定にする
