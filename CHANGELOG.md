@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.5] - 2026-12-15
+
+動きを変えずに軽くする直し。
+
+- 開いているフォルダの中で、どのウィンドウも開いていないファイルが変わっても、中身を描き直さない。大きな md を何度も保存する時や、バイナリが書き換わる時のメモリと CPU が減る。開いているファイルは今までどおりその場で更新され、未読の印と差分も今までどおり。
+- 画面が毎回読んでいた使っていない部品（html2pdf・約 946KB）を外した。PDF はこれまでどおりサーバーで作る。
+- `mdv --version`・`mdv -l` などが Marp の部品とサーバーを読まずに動き、すぐ返る。Marp・サーバー・PDF の部品は、そのコマンドが使う時だけ読む。
+- `mdv show` で開く見せる画面が、差分（`/api/diff`）をサーバーに聞かなくなった。
+- `mdv --depth 0`（と `mdv.config.json` の `"depth": 0`）が、既定の深さ 3 に戻っていたのを直した。0 なら開いたフォルダの直下だけを見張る。
+- Marp を描き直すたびに、ナビのドラッグ用のマウスの受け手が増え続けていたのを直した。
+
 ## [0.7.4] - 2026-12-15
 
 データを黙って消す・壊す動きを止める直し。画面の機能は今のまま。

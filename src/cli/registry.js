@@ -20,9 +20,6 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
-import open from 'open';
-
-import { createMdvServer } from '../server.js';
 import { BIND_HOST, DEFAULT_DEPTH, DEFAULT_PORT } from '../config/constants.js';
 import { getVersion } from '../utils/version.js';
 import { existsSync } from 'node:fs';
@@ -177,6 +174,8 @@ async function startViewer({ rootDir, initialFile, port: startPort, depth, openB
     console.log(`ポート ${startPort} は使用中のため、${port} で起動します`);
   }
 
+  // 0.7.5: the server (and the renderers it brings) loads only to serve
+  const { createMdvServer } = await import('../server.js');
   const mdv = createMdvServer({ rootDir, port, depth });
   await mdv.start();
 
@@ -194,6 +193,7 @@ async function startViewer({ rootDir, initialFile, port: startPort, depth, openB
 `);
 
   if (openBrowser) {
+    const { default: open } = await import('open');
     await open(url);
   }
 }
@@ -233,7 +233,12 @@ async function runViewer({ values, positionals }) {
   // every project: too many files to watch (EMFILE). Watch the top level
   // only; files opened in a window are still watched (src/watcher.js).
   const atHome = path.resolve(rootDir) === os.homedir();
-  const depth = parseInt(values.depth, 10) || config.depth || (atHome ? 0 : DEFAULT_DEPTH);
+  // 0.7.5: `--depth 0` (or "depth": 0 in mdv.config.json) means 0 — a `||`
+  // chain turned it into the default.
+  const flagDepth = parseInt(values.depth, 10);
+  const depth = Number.isNaN(flagDepth)
+    ? config.depth ?? (atHome ? 0 : DEFAULT_DEPTH)
+    : flagDepth;
   const openBrowser = values['no-browser']
     ? false
     : typeof config.open === 'boolean'

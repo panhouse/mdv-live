@@ -73,6 +73,7 @@ src/
 │   ├── markdown.js             # markdown-it (CJK emphasis fix, task lists, mermaid guard)
 │   ├── marp.js                 # thin compat wrapper over marpitAdapter.renderDeck
 │   ├── marpitAdapter.js        # SSOT Marp/Marpit wrapper (slide/notes token normalization)
+│   ├── marpDetect.js           # isMarp() without marp-core (the CLI asks it without loading the renderer)
 │   ├── marpNoteWriter.js       # pure function: splice a speaker note into raw markdown
 │   └── office.js               # xlsx/pptx/docx "vibe preview": OOXML unzip (fflate) + tolerant-regex text extraction
 ├── services/
@@ -92,7 +93,7 @@ src/
     │                             #   debounce, marpZoom, marpDiffMap, notesEditor,
     │                             #   presenterSaveRouting
     └── vendor/                   # offline-vendored highlight.js/mermaid/tailwind/
-                                  #   html2pdf + versions.json (see sync-vendor.js)
+                                  #   versions.json (see sync-vendor.js)
 tests/
 ├── *.js                          # unit/integration (node --test), one server
 │                                 #   per file via tests/helpers/server.js

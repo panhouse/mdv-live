@@ -532,7 +532,7 @@ mdv/
 │   │   │   ├── marpZoom.js       # Pure zoom math (DOM-free)
 │   │   │   └── notesEditor.js    # Shared speaker-notes editor helpers
 │   │   └── vendor/               # Offline-vendored highlight.js/mermaid/
-│   │                              #   tailwind/html2pdf + versions.json
+│   │                              #   tailwind + versions.json
 │   │                              #   (tracked by scripts/sync-vendor.js)
 │   └── styles/
 │       ├── index.js

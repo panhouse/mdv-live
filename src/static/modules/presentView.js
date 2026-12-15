@@ -47,7 +47,7 @@ export const PresentView = {
      * too. Managers are passed in (setter-injection style) to avoid imports
      * that would make this module depend on the whole app.
      */
-    seal({ fileTree, search, unread, sidebar, review, editor, presenter }) {
+    seal({ fileTree, search, unread, sidebar, review, editor, presenter, diff }) {
         if (!this.on) return;
         for (const m of ['load', 'update', 'expandDirectory', 'loadMore', 'expandToPath']) {
             fileTree[m] = noopAsync;
@@ -68,6 +68,10 @@ export const PresentView = {
         // 0.6.41: no Presenter View either (its button and P) — it shows
         // the speaker notes this window never draws.
         presenter.open = noop;
+        // 0.7.5: no review marks are drawn here, so no GET /api/diff either
+        // (it ran on every open and every live update).
+        diff.refresh = noopAsync;
+        diff._seedBaseline = noop;
         this._watchCodeBlocks();
     },
 

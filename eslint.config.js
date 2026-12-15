@@ -131,7 +131,6 @@ export default [
         hljs: 'readonly',
         mermaid: 'readonly',
         tailwind: 'readonly',
-        html2pdf: 'readonly',
         // mdv-live cross-file contract (src/static/lib/*.js globalThis.MDVXxx
         // transition compat; app.js reads these as bare globals rather than
         // named imports, and presenter.html's inline script reads them too)

@@ -292,7 +292,8 @@ async function init() {
         sidebar: SidebarManager,
         review: ReviewModeManager,
         editor: EditorManager,
-        presenter: PresenterView
+        presenter: PresenterView,
+        diff: DiffReviewManager
     });
     SidebarManager.init();
     ResizeHandler.init();

@@ -44,7 +44,7 @@ import open from 'open';
 
 import { DEFAULT_PORT } from '../config/constants.js';
 import { extractBlocks, extractHeadings } from '../rendering/headings.js';
-import { isMarp } from '../rendering/markdown.js';
+import { isMarp } from '../rendering/marpDetect.js';
 import { blockAnchor, matchHeading, popoutKey, popoutUrl, sectionAnchor } from '../static/lib/blockPopout.js';
 import { checkSameProject, projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
 import { checkRememberWritable, rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';

@@ -53,7 +53,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { readFrontMatter } from '../rendering/frontMatter.js';
-import { isMarp } from '../rendering/markdown.js';
+import { isMarp } from '../rendering/marpDetect.js';
 import { findPreset, isDefaultStyle, looksLikePresetName, pairedPdfOptions, presetDirs } from './presetDirs.js';
 import { readRememberedStyle } from './rememberStyle.js';
 

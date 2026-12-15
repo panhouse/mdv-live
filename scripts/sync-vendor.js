@@ -23,7 +23,7 @@ const vendorDir = resolve(repoRoot, 'src/static/vendor');
 // still matches node_modules/<pkg>/package.json, catching the case where a
 // devDependency was bumped in package.json but sync-vendor.js was never
 // re-run (drift between "the version we think we vendored" and reality).
-const NODE_MODULES_SOURCED_PACKAGES = ['@highlightjs/cdn-assets', 'mermaid', 'html2pdf.js'];
+const NODE_MODULES_SOURCED_PACKAGES = ['@highlightjs/cdn-assets', 'mermaid'];
 
 const TAILWIND_VERSION = '3.4.17';
 const TAILWIND_URL = `https://cdn.tailwindcss.com/${TAILWIND_VERSION}`;
@@ -117,16 +117,8 @@ async function main() {
   await copyFromNodeModules('@highlightjs/cdn-assets/styles/github.min.css', 'highlight/github.min.css');
   await copyFromNodeModules('@highlightjs/cdn-assets/styles/github-dark.min.css', 'highlight/github-dark.min.css');
   await copyFromNodeModules('mermaid/dist/mermaid.min.js', 'mermaid.min.js');
-  await copyFromNodeModules('html2pdf.js/dist/html2pdf.bundle.min.js', 'html2pdf.bundle.min.js');
 
-  // Third-party license notices. html2pdf.bundle.min.js has an inline pointer
-  // ("For license information please see html2pdf.bundle.min.js.LICENSE.txt")
-  // that would otherwise dangle once the bundle ships in src/static/vendor/.
-  await copyFromNodeModules(
-    'html2pdf.js/dist/html2pdf.bundle.min.js.LICENSE.txt',
-    'html2pdf.bundle.min.js.LICENSE.txt',
-  );
-  await copyFromNodeModules('html2pdf.js/LICENSE', 'licenses/html2pdf.js.LICENSE');
+  // Third-party license notices.
   await copyFromNodeModules('mermaid/LICENSE', 'licenses/mermaid.LICENSE');
   await copyFromNodeModules('@highlightjs/cdn-assets/LICENSE', 'licenses/highlight.js.LICENSE');
 
@@ -143,8 +135,6 @@ index.html used to load from CDN. Regenerate it with:
 Sources and licenses (full text in vendor/licenses/):
 - highlight.min.js / highlight/*.css — @highlightjs/cdn-assets (BSD-3-Clause)
 - mermaid.min.js — mermaid (MIT)
-- html2pdf.bundle.min.js — html2pdf.js (MIT); see also
-  html2pdf.bundle.min.js.LICENSE.txt for embedded notices
 - tailwind.min.js — Tailwind CSS Play CDN ${TAILWIND_VERSION} (MIT)
 
 versions.json records which resolved version of each node_modules-sourced
