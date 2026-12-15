@@ -30,6 +30,10 @@ import { MarpZoom } from './marpZoomGlue.js';
 import { PresenterView } from './presenterView.js';
 import { MarpDiffIndicator } from './marpDiffIndicator.js';
 
+// 0.7.5: the nav drag's document mousemove/mouseup handlers of the current
+// deck — aborted on every repaint so they never pile up.
+let navDragListeners = null;
+
 export const ContentRenderer = {
         render(htmlContent, fileType) {
             const containerClass = fileType === 'code'
@@ -276,6 +280,9 @@ export const ContentRenderer = {
             if (nav) {
                 let isDragging = false;
                 let dragStartX, dragStartY, navStartX, navStartY;
+                navDragListeners?.abort();
+                navDragListeners = new AbortController();
+                const { signal } = navDragListeners;
 
                 nav.addEventListener('mousedown', (e) => {
                     // Don't drag when clicking buttons or not in fullscreen
@@ -302,14 +309,14 @@ export const ContentRenderer = {
                     nav.style.right = 'auto';
                     nav.style.bottom = 'auto';
                     nav.style.transform = 'none';
-                });
+                }, { signal });
 
                 document.addEventListener('mouseup', () => {
                     if (isDragging) {
                         isDragging = false;
                         nav.classList.remove('dragging');
                     }
-                });
+                }, { signal });
 
                 // Close button to hide nav
                 const closeBtn = nav.querySelector('.marp-close-nav');
@@ -376,6 +383,8 @@ export const ContentRenderer = {
             MarpZoom.detach();
             elements.content.classList.remove('marp-viewer');
             document.body.classList.remove('marp-fullscreen');
+            navDragListeners?.abort();
+            navDragListeners = null;
             const keyHandler = getKeyHandler();
             if (keyHandler) {
                 document.removeEventListener('keydown', keyHandler);
