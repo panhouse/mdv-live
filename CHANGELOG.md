@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Marp にも `mdv pdf --style` で決めたスタイルを覚えるようにした（前は Marp だけ覚えなかった）。
 - `mdv styles new <名前> --from <元> --slides` でスライド用のスタイルを作れる（スライド用のスタイルから写すと、`--slides` が無くてもスライド用）。`mdv styles --json` の各項目に `slides` を足した。サンプル `src/styles/slides.example.css` を足した。
 - 開いている Marp のスタイルを替える・CSS を直すと、画面がその場で追従する。
+- Marp の PDF で `mdv pdf --json` の `pages` が null になっていたのを直した（marp-cli の PDF はページの情報を圧縮した塊に入れていて、数えられていなかった）。
 - `docs/agent.md`・README を新しい動きに合わせた。
 
 ## [0.7.2] - 2026-12-15
