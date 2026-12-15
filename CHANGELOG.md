@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-15
+
+AI のエージェントが mdv を使う時の遠回りと行き止まりを減らす直し。
+
+- `mdv show --open`（と `--popout`・`--url-only`）は、スタイルが決まっていない（`undecided`）時に画面へ出さず、`mdv pdf` と同じく `STYLE_UNDECIDED` で止まる。前は標準の見た目のまま相手の画面に出た。`--json` は選べる候補（`styleCandidates`・`styles`）と、次に打つ命令 `next`（同じ命令に `--style <style>` を足した物）を返す。`mdv pdf` の `STYLE_UNDECIDED` にも `next` が付く。`--style` は今までどおり md ごとに覚えられ、次からは無しで通る。
+- 同じ字の見出しが2つ以上ある時に `HEADING_AMBIGUOUS` が返す道筋（`B > 概要`）を、`--popout` だけでなく `--open` と URL にも渡せる。画面は何番目の見出しかで正しい方へ移る。
+- `--url-only` を `--popout` 無しでも使える。画面の URL を返すだけで、ウィンドウを開かず画面も変えない（`status:"url"`）。`mdv show` の成功の印は `ok:true` の1つ（`shown`・`status` は何が起きたかの説明）。
+- `mdv style <フォルダ> <名前>` が、`~/projects` の外でも、git のリポジトリの中のフォルダ（root まで）と、git でないフォルダそのものに書ける。npm で入れた人も、フォルダごとに既定のスタイルを決められる。ホーム・それより上・`~/projects` そのものと、リンクで別の案件を指すフォルダには今までどおり書かない。
+- `mdv pdf` が `PDF_FAILED` の時、理由（Chrome が無い・Marp の変換の誤り・部品が入っていない時の入れ方）を `--json` の `error` に入れる。前は標準エラーにしか出なかった。
+- `mdv styles new <名前> --from default` で作るスタイルに、同梱のサンプル（飾りの少ない汎用の見た目。`--slides` ならスライド用）の中身と、文書用なら PDF の設定（余白など）が入る。前は空の CSS だった。
+- README の入れる手順を、貼る一言の中の1か所にした。エージェント向けの手順書（`docs/agent.md`）では、PDF の作り方を `mdv pdf` に一本化した（`mdv convert` は残してある）。
+
+互換で変わる所：
+
+- スタイルが `undecided` の md に `mdv show --open`・`--popout`・`--url-only` を打つと、前は表示されて `ok:true` だったが、今は終了コード 1 の `STYLE_UNDECIDED` になる。`--open` などを付けない `mdv show`（`status:"ready"`）は今までどおり。
+- `--url-only` を `--popout` 無しで打つと、前は使い方の誤り（`USAGE`）だったが、今は URL を返す。
+- 同じ字の見出しの道筋を `--open` に渡すと、前は `HEADING_AMBIGUOUS` だったが、今は表示する。この時は 0.8.0 より前のサーバーを使い回さず、隣に新しいサーバーを立てる（古いサーバーは何番目かを受け取れず、最初の見出しに移ってしまうため）。
+- `mdv styles new --from default` で作った CSS の見た目が、標準の見た目でなくサンプルの見た目になる（前から在るスタイルは変わらない）。
+- `mdv style <フォルダ>` が `~/projects` の外で `OUTSIDE_PROJECT` を返していた所の多くで、書くようになった。
+- 既存の `--json` の項目は消していない（足したのは `next` と、`--popout` 無しの `status:"url"` だけ。画面の URL には、同じ字の見出しの時だけ `headingIndex` が付く）。
+
 ## [0.7.5] - 2026-12-15
 
 動きを変えずに軽くする直し。
