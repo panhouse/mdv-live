@@ -233,7 +233,12 @@ async function runViewer({ values, positionals }) {
   // every project: too many files to watch (EMFILE). Watch the top level
   // only; files opened in a window are still watched (src/watcher.js).
   const atHome = path.resolve(rootDir) === os.homedir();
-  const depth = parseInt(values.depth, 10) || config.depth || (atHome ? 0 : DEFAULT_DEPTH);
+  // 0.7.5: `--depth 0` (or "depth": 0 in mdv.config.json) means 0 — a `||`
+  // chain turned it into the default.
+  const flagDepth = parseInt(values.depth, 10);
+  const depth = Number.isNaN(flagDepth)
+    ? config.depth ?? (atHome ? 0 : DEFAULT_DEPTH)
+    : flagDepth;
   const openBrowser = values['no-browser']
     ? false
     : typeof config.open === 'boolean'
