@@ -111,6 +111,18 @@ export function formatPdfToolError(err) {
   return `Error: PDF conversion failed\n${err.message || err}`;
 }
 
+/** 0.8.0: the reason a PDF failed, for `--json`'s error (it was on stderr only). */
+const PDF_ERROR_MAX = 2000;
+function pdfFailure(report, err) {
+  const text = formatPdfToolError(err).replace(/^Error: /, '').trim();
+  if (report) {
+    report.code = 'PDF_FAILED';
+    report.error = text.length > PDF_ERROR_MAX ? `${text.slice(0, PDF_ERROR_MAX)} … (the rest on stderr)` : text;
+  }
+  console.error(`Error: ${text}`);
+  return 1;
+}
+
 /**
  * Convert Marp presentation to PDF using the shared service.
  *
@@ -119,16 +131,16 @@ export function formatPdfToolError(err) {
  * @param {object} [deps]
  * @param {typeof exportMarpPdf} [deps.exportMarpPdf] - Injectable PDF generation seam.
  * @param {string|null} [deps.styleCss] - 0.7.3: the deck's slide style (CSS text)
+ * @param {object} [deps.report] - 0.8.0: gets code/error on a failure (--json)
  * @returns {Promise<number>} Exit code
  */
-export async function convertMarpToPdf(inputPath, outputPath, { exportMarpPdf: exportMarp = exportMarpPdf, styleCss = null } = {}) {
+export async function convertMarpToPdf(inputPath, outputPath, { exportMarpPdf: exportMarp = exportMarpPdf, styleCss = null, report = null } = {}) {
   try {
     await exportMarp(inputPath, outputPath, { styleCss });
     console.log(`PDF saved: ${outputPath}`);
     return 0;
   } catch (err) {
-    console.error(formatPdfToolError(err));
-    return 1;
+    return pdfFailure(report, err);
   }
 }
 
@@ -140,17 +152,17 @@ export async function convertMarpToPdf(inputPath, outputPath, { exportMarpPdf: e
  * @param {import('../styles/index.js').StyleConfig} styleConfig - Style preset
  * @param {object} [deps]
  * @param {typeof exportMarkdownPdf} [deps.exportMarkdownPdf] - Injectable PDF generation seam.
+ * @param {object} [deps.report] - 0.8.0: gets code/error on a failure (--json)
  * @returns {Promise<number>} Exit code
  */
-export async function convertMarkdownToPdf(inputPath, outputPath, styleConfig, { exportMarkdownPdf: exportMd = exportMarkdownPdf } = {}) {
+export async function convertMarkdownToPdf(inputPath, outputPath, styleConfig, { exportMarkdownPdf: exportMd = exportMarkdownPdf, report = null } = {}) {
   console.log('Converting as document (A4 portrait)...');
   try {
     await exportMd(inputPath, outputPath, { styleConfig });
     console.log(`PDF saved: ${outputPath}`);
     return 0;
   } catch (err) {
-    console.error(formatPdfToolError(err));
-    return 1;
+    return pdfFailure(report, err);
   }
 }
 
@@ -477,7 +489,7 @@ async function runConvertJson(input, output, styleArg, pdfOptionsPath, deps = {}
   if (!result.ok) {
     // 0.6.19: a failure always says what failed
     result.code = result.code || 'PDF_FAILED';
-    result.error = result.error || 'PDF conversion failed (details on stderr)';
+    result.error = result.error || 'PDF conversion failed (details on stderr)'; // a failure that named no reason
   }
   if (report.output) {
     const stat = await fs.stat(report.output).catch(() => null);

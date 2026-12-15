@@ -17,6 +17,8 @@
  *     never home itself, above it, or ~/projects itself.
  *     Red without the fix: OUTSIDE_PROJECT outside ~/projects (an npm user
  *     had to choose a style file by file).
+ * C7  PDF_FAILED carries the reason in the JSON error (it was on stderr only).
+ *     Red without the fix: error is "PDF conversion failed (details on stderr)".
  */
 
 import { after, before, describe, it } from 'node:test';
@@ -29,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 
 import { buildUrl, runShow } from '../src/cli/show.js';
 import { runStyle } from '../src/cli/style.js';
+import { runConvertJson } from '../src/cli/convert.js';
 
 const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'mdv.js');
 
@@ -261,5 +264,43 @@ describe('C6 a folder default in a git repository or a plain folder, outside ~/p
     const r = await style([path.join(home, 'work', 'repo', 'toOther'), 'minutes']);
     assert.strictEqual(r.out.code, 'OUTSIDE_PROJECT');
     assert.strictEqual(await exists(path.join(home, 'work', 'other', 'x', 'mdv.config.json')), false);
+  });
+});
+
+describe('C7 PDF_FAILED says why in the JSON error', () => {
+  let dir;
+  before(async () => { dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-c7-'))); });
+  after(async () => { await fs.rm(dir, { recursive: true, force: true }); });
+
+  async function run(file, deps) {
+    const lines = [];
+    const origErr = console.error;
+    console.error = () => {};
+    try {
+      const code = await runConvertJson(file, path.join(dir, 'out.pdf'), undefined, undefined, { write: (l) => lines.push(l), ...deps });
+      return { code, out: JSON.parse(lines[0]) };
+    } finally {
+      console.error = origErr;
+    }
+  }
+
+  it('a document: the tool\'s message is in error', async () => {
+    const md = path.join(dir, 'a.md');
+    await fs.writeFile(md, '# a\n');
+    const r = await run(md, { exportMarkdownPdf: async () => { throw new Error('Could not find Chrome (ver. 131.0.6778.204)'); } });
+    assert.strictEqual(r.code, 1);
+    assert.strictEqual(r.out.code, 'PDF_FAILED');
+    assert.match(r.out.error, /Could not find Chrome \(ver\. 131\.0\.6778\.204\)/);
+  });
+
+  it('a Marp deck: the tool\'s stderr is in error; a missing tool says how to install it', async () => {
+    const md = path.join(dir, 'deck.md');
+    await fs.writeFile(md, '---\nmarp: true\n---\n# s\n');
+    const r = await run(md, { exportMarpPdf: async () => { const e = new Error('exit 1'); e.stderr = '[ERROR] Failed converting Markdown.'; throw e; } });
+    assert.strictEqual(r.out.code, 'PDF_FAILED');
+    assert.match(r.out.error, /Failed converting Markdown/);
+    const missing = await run(md, { exportMarpPdf: async () => { const e = new Error('marp-cli is not installed'); e.code = 'PDF_TOOL_UNAVAILABLE'; throw e; } });
+    assert.strictEqual(missing.out.code, 'PDF_FAILED');
+    assert.match(missing.out.error, /marp-cli is not installed[\s\S]*npm install --include=optional/);
   });
 });

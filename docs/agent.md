@@ -81,5 +81,5 @@ JSON に `warning` が在れば、使い回したサーバーが別のスタイ�
 | `SERVER_CHANGED` | show | 立てたサーバーの準備を待つ間に、そのポートを別のサーバーが取った。何も見せていない＝同じコマンドを打ち直す |
 | `READ_FAILED` | pdf | md が読めない（権限など）。何も覚えていない。人に伝える |
 | `SHOW_TIMEOUT`／`PART_NOT_FOUND` | show | ウィンドウが答えない／その節・ブロックが見つからない（前の表示のまま）。md を確かめて打ち直す |
-| `PDF_FAILED` | pdf | 理由は標準エラーだけ（`Could not find Chrome (ver. X)` なら `npx puppeteer browsers install chrome@X`） |
+| `PDF_FAILED` | pdf | 理由は `error` に入る（長い時は頭だけで、続きは標準エラー）。`Could not find Chrome (ver. X)` なら `npx puppeteer browsers install chrome@X`、`npm install --include=optional` が出たら PDF を作る部品が無い＝人に伝える |
 | `SHOW_FAILED`／`STYLE_FAILED`／`ERROR` | show／style・styles new／全部 | そのほか。`error` を読む |
