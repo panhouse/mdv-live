@@ -11,7 +11,7 @@
  */
 
 import fs from 'fs/promises';
-import { createReadStream } from 'fs';
+import { pipeline } from 'stream';
 import path from 'path';
 import mime from 'mime-types';
 import { getFileType } from '../utils/fileTypes.js';
@@ -489,6 +489,11 @@ export function setupFileRoutes(app, options = {}) {
       const chunkSize = end - start + 1;
       const mimeType = mime.lookup(fullPath) || 'application/octet-stream';
 
+      // 0.7.4: open before the 206 goes out, so an unreadable file is an
+      // error answer; and stream through pipeline(), so a read error later
+      // ends this response instead of the whole server (an 'error' event
+      // with no listener).
+      const handle = await fs.open(fullPath, 'r');
       res.writeHead(206, {
         'Content-Range': `bytes ${start}-${end}/${fileSize}`,
         'Accept-Ranges': 'bytes',
@@ -496,7 +501,11 @@ export function setupFileRoutes(app, options = {}) {
         'Content-Type': mimeType,
       });
 
-      createReadStream(fullPath, { start, end }).pipe(res);
+      pipeline(handle.createReadStream({ start, end }), res, (err) => {
+        if (err && err.code !== 'ERR_STREAM_PREMATURE_CLOSE') {
+          console.error('Download stream error:', err.message);
+        }
+      });
     } catch (err) {
       if (err.code === 'ENOENT') {
         return sendError(res, mkError('NOT_FOUND', 'File not found'));

@@ -41,6 +41,7 @@ export default [
         TextEncoder: 'readonly',
         TextDecoder: 'readonly',
         AbortController: 'readonly',
+        AbortSignal: 'readonly',
         fetch: 'readonly',
         FormData: 'readonly',
         Blob: 'readonly',
