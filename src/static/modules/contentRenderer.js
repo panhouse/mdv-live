@@ -29,9 +29,10 @@ import { MarpSplitHandle } from './marpSplit.js';
 import { MarpZoom } from './marpZoomGlue.js';
 import { PresenterView } from './presenterView.js';
 import { MarpDiffIndicator } from './marpDiffIndicator.js';
+import { attachBarDrag } from './barDrag.js';
 
 // 0.7.5: the nav drag's document mousemove/mouseup handlers of the current
-// deck — aborted on every repaint so they never pile up.
+// deck (attachBarDrag, 0.8.3) — aborted on every repaint so they never pile up.
 let navDragListeners = null;
 
 export const ContentRenderer = {
@@ -259,15 +260,6 @@ export const ContentRenderer = {
                     fullscreenBtn.innerHTML = isFullscreen ? shrinkIcon : expandIcon;
                     fullscreenBtn.title = isFullscreen ? 'Exit Fullscreen (Esc)' : 'Fullscreen (F)';
                 }
-                // Reset nav position when exiting fullscreen
-                const nav = elements.content.querySelector('.marp-nav');
-                if (!isFullscreen && nav) {
-                    nav.style.left = '';
-                    nav.style.top = '';
-                    nav.style.right = '';
-                    nav.style.bottom = '';
-                    nav.style.transform = '';
-                }
             };
             if (fullscreenBtn) fullscreenBtn.addEventListener('click', toggleFullscreen);
 
@@ -275,48 +267,12 @@ export const ContentRenderer = {
             const presenterBtn = elements.content.querySelector('.marp-presenter-btn');
             if (presenterBtn) presenterBtn.addEventListener('click', () => PresenterView.open());
 
-            // Make nav draggable and closeable
+            // Make nav draggable (modules/barDrag.js) and closeable
             const nav = elements.content.querySelector('.marp-nav');
             if (nav) {
-                let isDragging = false;
-                let dragStartX, dragStartY, navStartX, navStartY;
                 navDragListeners?.abort();
                 navDragListeners = new AbortController();
-                const { signal } = navDragListeners;
-
-                nav.addEventListener('mousedown', (e) => {
-                    // Don't drag when clicking buttons or not in fullscreen
-                    if (e.target.closest('button')) return;
-                    if (!document.body.classList.contains('marp-fullscreen')) return;
-                    isDragging = true;
-                    nav.classList.add('dragging');
-                    dragStartX = e.clientX;
-                    dragStartY = e.clientY;
-                    const rect = nav.getBoundingClientRect();
-                    navStartX = rect.left;
-                    navStartY = rect.top;
-                    e.preventDefault();
-                });
-
-                document.addEventListener('mousemove', (e) => {
-                    if (!isDragging) return;
-                    const dx = e.clientX - dragStartX;
-                    const dy = e.clientY - dragStartY;
-                    const newX = Math.max(0, Math.min(window.innerWidth - nav.offsetWidth, navStartX + dx));
-                    const newY = Math.max(0, Math.min(window.innerHeight - nav.offsetHeight, navStartY + dy));
-                    nav.style.left = newX + 'px';
-                    nav.style.top = newY + 'px';
-                    nav.style.right = 'auto';
-                    nav.style.bottom = 'auto';
-                    nav.style.transform = 'none';
-                }, { signal });
-
-                document.addEventListener('mouseup', () => {
-                    if (isDragging) {
-                        isDragging = false;
-                        nav.classList.remove('dragging');
-                    }
-                }, { signal });
+                attachBarDrag(nav, { signal: navDragListeners.signal });
 
                 // Close button to hide nav
                 const closeBtn = nav.querySelector('.marp-close-nav');

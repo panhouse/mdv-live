@@ -1612,17 +1612,15 @@ li.diff-removed-inline { list-style: none; }
     text-align: center;
 }
 
-body.marp-fullscreen .marp-nav .slide-counter {
+/* 0.8.3 (modules/barDrag.js): the bar can be dragged on every screen by
+   anything but a button. */
+.marp-nav {
     cursor: grab;
 }
 
-body.marp-fullscreen .marp-nav.dragging {
+.marp-nav.dragging {
     cursor: grabbing;
     opacity: 0.9;
-}
-
-body.marp-fullscreen .marp-nav.dragging .slide-counter {
-    cursor: grabbing;
 }
 
 .marp-nav .keyboard-hint {
@@ -1684,7 +1682,6 @@ body.marp-fullscreen .marp-nav {
     left: 50%;
     right: auto;
     transform: translateX(-50%);
-    cursor: grab;
 }
 
 body.marp-fullscreen .marpit {
