@@ -61,6 +61,8 @@ describe('file.js mutating routes — Origin/Host guard', () => {
       name: 'POST /api/move',
       request: async (headers) => {
         await fs.writeFile(tempPath('guard-move-src.md'), 'x');
+        // 0.7.4: a move never replaces a file — free the name an earlier case took
+        await fs.rm(tempPath('guard-move-dst.md'), { force: true });
         return fetch(`${ctx.baseUrl}/api/move`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...headers },
