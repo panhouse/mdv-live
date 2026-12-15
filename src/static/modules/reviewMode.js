@@ -124,10 +124,15 @@ function writePersisted(value) {
 export const ReviewModeManager = {
     _isOn: false,
     _listeners: [],
+    // 0.8.2: false in a present window (windowOnly()) — the switch is that
+    // window's own, starts OFF, and never touches the saved setting.
+    _persist: true,
 
     init() {
-        this._migrateLegacyKey();
-        this._isOn = readPersisted();
+        if (this._persist) {
+            this._migrateLegacyKey();
+            this._isOn = readPersisted();
+        }
         this._bindToolbarButton();
         this._syncButton();
     },
@@ -156,9 +161,20 @@ export const ReviewModeManager = {
         if (btn) btn.addEventListener('click', () => this._toggle());
     },
 
+    /**
+     * 0.8.2: the present window (`mdv show`) — Review starts OFF every time
+     * and lives only in this window: the ordinary window's saved ON (a
+     * deleted line with a customer name in it would come back struck
+     * through) is neither read nor overwritten. Call before init().
+     */
+    windowOnly() {
+        this._persist = false;
+        this._isOn = false;
+    },
+
     _toggle() {
         this._isOn = !this._isOn;
-        writePersisted(this._isOn);
+        if (this._persist) writePersisted(this._isOn);
         this._syncButton();
         for (const fn of this._listeners) {
             try {

@@ -406,9 +406,7 @@ body.present-mode .toolbar,
 body.present-mode .resize-handle,
 body.present-mode #tabBar,
 body.present-mode #editToggle,
-body.present-mode #reviewModeToggle,
 body.present-mode #diffToggleBtn,
-body.present-mode #diffConfirmBtn,
 body.present-mode #searchBoxToggle,
 body.present-mode #shutdownBtn,
 body.present-mode #sidebarToggle,
@@ -1717,6 +1715,17 @@ body.marp-fullscreen .marpit > svg[data-marpit-svg] {
 
 .marp-nav.hidden {
     display: none !important;
+}
+
+/* 0.8.2 (modules/presentReviewBar.js): the toolbar's Review / ✓ 確認 in the
+   present window's bottom-right bar (a deck's .marp-nav or our own) — text
+   buttons, so not the 32px icon square (.hidden is !important and wins). */
+.marp-nav .toolbar-btn {
+    width: auto;
+    padding: 0 10px;
+    gap: 6px;
+    font-size: 12px;
+    white-space: nowrap;
 }
 
 /* PowerPoint-style split layout: slide on top, speaker notes on bottom,
