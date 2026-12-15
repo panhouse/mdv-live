@@ -17,22 +17,37 @@ import { execSync } from 'node:child_process';
  */
 
 /**
- * Whether the server listening on `port` answers GET /api/info the way an
- * mdv server does (its folder and its server id — src/server.js).
+ * Whether the server listening at `host:port` answers GET /api/info the way
+ * an mdv server does (its folder and its server id — src/server.js).
  *
+ * @param {string} host - URL host to ask (`127.0.0.1`, `[::1]`, `localhost`)
  * @param {string} port
  * @param {(command: string, options: object) => string} exec
  * @returns {boolean}
  */
-function answersAsMdv(port, exec) {
-  if (!/^\d+$/.test(port)) return false;
+function answersAsMdv(host, port, exec) {
   try {
-    const body = exec(`curl -s --max-time 2 http://localhost:${port}/api/info 2>/dev/null || true`, { encoding: 'utf-8' });
+    const body = exec(`curl -s --max-time 2 http://${host}:${port}/api/info 2>/dev/null || true`, { encoding: 'utf-8' });
     const info = JSON.parse(body);
     return !!info && typeof info.rootPath === 'string' && typeof info.serverId === 'string';
   } catch {
     return false;
   }
+}
+
+/**
+ * lsof's listen address (`*:8642`, `127.0.0.1:8642`, `[::1]:8642`) → where
+ * to ask it, or null when it does not listen on this machine's loopback.
+ * 0.7.4: a node on a LAN address with the same port number as an mdv was
+ * asked on localhost, got the mdv's answer and was stopped.
+ * @param {string} name - lsof NAME column
+ * @returns {{host: string, port: string}|null}
+ */
+function loopbackListen(name) {
+  const m = /^(.*):(\d+)$/.exec(name);
+  if (!m) return null;
+  const host = { '*': 'localhost', '127.0.0.1': '127.0.0.1', '[::1]': '[::1]', localhost: 'localhost' }[m[1]];
+  return host ? { host, port: m[2] } : null;
 }
 
 /**
@@ -55,16 +70,11 @@ export function getMdvProcesses(exec = execSync) {
 
       const pid = parts[1];
 
-      // Extract port
-      const portInfo = parts[8] || '';
-      let port = '';
-      if (portInfo.includes(':')) {
-        port = portInfo.split(':').pop().split('->')[0];
-      }
-
-      // 0.7.4: an mdv server is what answers as one on its own port — the
+      // 0.7.4: an mdv server is what answers as one where it listens — the
       // letters "mdv" in a command line (a folder named mdv-tools) are not.
-      if (!answersAsMdv(port, exec)) continue;
+      const listen = loopbackListen(parts[8] || '');
+      if (!listen || !answersAsMdv(listen.host, listen.port, exec)) continue;
+      const { port } = listen;
 
       try {
         const cmdResult = exec(`ps -p ${pid} -o command= 2>/dev/null || true`, { encoding: 'utf-8' }).trim();

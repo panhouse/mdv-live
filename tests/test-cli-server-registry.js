@@ -270,3 +270,41 @@ describe('cli/serverRegistry: a node whose command line contains mdv is not stop
     assert.doesNotMatch(printed, /1111/);
   });
 });
+
+// 0.7.4 (Astra): only a server listening on this machine's loopback (or on
+// every address) can be an mdv here, and it is asked on the address it
+// listens on — another node on the LAN address with the same port number
+// was asked on localhost, got the real mdv's answer, and was stopped.
+describe('cli/serverRegistry: only loopback / all-address listeners, asked where they listen', () => {
+  function lsofAt(pid, name) {
+    return `node      ${pid} u   23u  IPv4 0x1234567890abcdef      0t0  TCP ${name} (LISTEN)`;
+  }
+  const asked = [];
+  function fakeExec(command) {
+    if (command.startsWith('lsof')) {
+      return [
+        lsofAt(3333, '192.168.1.5:8642'),
+        lsofAt(4444, '127.0.0.1:8643'),
+        lsofAt(5555, '[::1]:8644'),
+        lsofAt(6666, '*:8642'),
+      ].join('\n');
+    }
+    if (command.includes('/api/info')) {
+      asked.push(command);
+      return MDV_INFO; // every port answers as mdv: only the address decides
+    }
+    return 'node /opt/homebrew/bin/mdv';
+  }
+
+  it('-k -a stops the loopback and all-address servers, not the LAN one', () => {
+    asked.length = 0;
+    const killed = [];
+    withCapturedConsole(() => {
+      killServers(null, true, { exec: fakeExec, kill: (pid) => killed.push(String(pid)) });
+    });
+    assert.deepStrictEqual(killed.sort(), ['4444', '5555', '6666']);
+    assert.ok(asked.some((c) => c.includes('127.0.0.1:8643/')), asked.join('\n'));
+    assert.ok(asked.some((c) => c.includes('[::1]:8644/')), asked.join('\n'));
+    assert.ok(!asked.some((c) => c.includes('192.168.1.5')), asked.join('\n'));
+  });
+});
