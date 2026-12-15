@@ -36,7 +36,7 @@ test('⌘W in the page window (a popup) closes that window', async ({ page, cont
   const closed = pop.waitForEvent('close');
   // the page is gone before the key-up, so press() itself rejects — the
   // 'close' event is what this test checks
-  await pop.keyboard.press('Meta+w').catch(() => {});
+  await pop.keyboard.press('ControlOrMeta+w').catch(() => {});
   await closed;
   // the window it came from keeps its document
   await expect(page.locator('#content h1')).toHaveText('A');
@@ -46,7 +46,7 @@ test('⌘W where the browser refuses window.close: one sentence, no welcome', as
   await page.addInitScript(() => { window.close = () => {}; });
   await page.goto(present('a.md'));
   await expect(page.locator('#content h1')).toHaveText('A');
-  await page.keyboard.press('Meta+w');
+  await page.keyboard.press('ControlOrMeta+w');
   await expectNoWelcome(page, 'この文書は閉じられました。このウィンドウを閉じてください。');
 });
 
@@ -65,7 +65,7 @@ test('no file in the URL (a refused window reloaded after ⌘W): no welcome', as
 test('an ordinary window is unchanged: ⌘W on the last tab shows the welcome', async ({ page }) => {
   await page.goto(`${server.baseURL}/?path=a.md`);
   await expect(page.locator('#content h1')).toHaveText('A');
-  await page.keyboard.press('Meta+w');
+  await page.keyboard.press('ControlOrMeta+w');
   await expect(page.locator('#content .welcome h2')).toHaveText('Select a file');
   await expect(page.locator('#content .present-ended')).toHaveCount(0);
 });
