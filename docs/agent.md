@@ -54,7 +54,7 @@ JSON に `warning` が在れば、使い回したサーバーが別のスタイ�
 - スタイルの決める順は 前文の `css:` → 覚えた物（`mdv style <md> <名前>` か `mdv show/pdf --style <名前>` で、案件の `.mdv/state.json` に覚える。md は書き換えない）→ `mdv.config.json`（md のフォルダから案件のフォルダまで）→ 既定。`styleReason` はどこから読んだか（`front-matter`／`remembered`／`mdv.config.json`／`default`／`undecided`。`mdv show/pdf --style` を付けた時だけ `option`）。
 - 案件＝`~/projects/<案件>`、無ければ git の root、無ければ md のフォルダ。CSS も PDF の設定（`pdfOptions`・前文の `pdf-options:`）も案件の中かスタイルの置き場の物しか使わない。`mdv style <フォルダ>` は `~/projects/<案件>` の中だけ（外のフォルダはファイルごとに `mdv style <md> <名前>` で決める）、`mdv style <md>` もリンクで別の案件を指すフォルダ越しには書かない（どちらも `OUTSIDE_PROJECT`）。
 - 新しいスタイルの名前は先頭が半角英数字、続きは半角英数字・`-`・`_`（日本語・`default` は不可。日本語の呼び名は `--label`）。元のスタイルの CSS は直接直さない（それを使う全部の文書が変わる）。
-- 本文に `<style>` を書かず、`mdv styles new` で作った CSS を直す（Marp のスライドも同じ＝`--slides` で作ったスライド用のスタイルを直す）。スライド用のスタイルの CSS の中の相対の `url()` は、スタイルの置き場でなく md のフォルダから読まれる＝ロゴなどの画像は `data:` の URI にして CSS に埋める。
+- 本文に `<style>` を書かず、`mdv styles new` で作った CSS を直す（Marp のスライドも同じ＝`--slides` で作ったスライド用のスタイルを直す）。スライド用のスタイルの CSS の中の相対の `url()` は、スタイルの置き場から読まれない（PDF では md のフォルダから読まれ、画面では読まれない）＝CSS で使う画像は `data:` の URI にして CSS に埋める。
 - `effective:false` で `styleReason:"front-matter"` なら、前文の `css:` が優先されている。
 - 画面と PDF で `rem`・`:has()`・入れ子の効き方が違うことがある。両方で確かめる。
 - PDF は出たら `pages` を見て、ページを自分で読んで確かめる（空いたページ・切れた表・入らない画像は JSON では分からない）。人の画面に PDF を開くのは頼まれた時だけ。`mdv pdf` の JSON では、スタイルの名前は `styleName`、`style` は CSS のパス。画像は md と同じフォルダかその下に置き、相対パスで書く。

@@ -6,9 +6,9 @@
  * deck's Marp theme, on screen and in the PDF; Marp scopes every rule to
  * the slides, so `section` is one slide and `h1` is a heading on a slide.
  *
- * Images: a relative url() is read from the .md's folder, not from this
- * file's folder — put a logo here as a data: URI
- * (url('data:image/svg+xml;base64,...')) so the style works anywhere.
+ * Images: a relative url() is never read from this file's folder (the PDF
+ * reads it from the .md's folder, the screen not at all) — put an image
+ * used here as a data: URI (url('data:image/svg+xml;base64,...')).
  */
 
 /* ── Colors and type (one slide = section) ───────────────── */
