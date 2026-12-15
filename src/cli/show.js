@@ -487,8 +487,11 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
     }
 
     const servers = await (deps.discoverServers || discoverServers)();
-    const needIndex = mainIndex.doc !== undefined || mainIndex.slide !== undefined;
-    let server = pickServer(servers, file, needIndex && !values.popout ? [HEADING_INDEX_FEATURE] : []);
+    // what will carry the index: the window request (--open: the slide's
+    // index on a Marp deck) or the URL (the file's); never the pop-out
+    const sendsWindow = values.open && !values['url-only'];
+    const needIndex = !values.popout && (sendsWindow ? mainIndex.slide : mainIndex.doc) !== undefined;
+    let server = pickServer(servers, file, needIndex ? [HEADING_INDEX_FEATURE] : []);
     let warning = null;
     if (server) {
       // 0.6.31: a reused server started with another MDV_STYLES_DIR shows

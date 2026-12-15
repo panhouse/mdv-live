@@ -175,6 +175,24 @@ describe('C3 the same heading and URL-only form in every mode', () => {
     assert.deepStrictEqual(unique.started, []);
   });
 
+  it('a Marp heading unique on its slide (an HTML <h1> with its text on another slide) still reuses an older server for --open', async () => {
+    const deck = path.join(proj(), 'deck.md');
+    await fs.writeFile(deck, '---\nmarp: true\n---\n\n<h1>予算</h1>\n\n---\n\n# 予算\n\n二枚目\n');
+    const lines = [];
+    const started = [];
+    const posts = [];
+    const code = await runShow({ values: { json: true, open: true, heading: '予算' }, positionals: [deck] }, {
+      write: (l) => lines.push(l),
+      home,
+      discoverServers: async () => [{ port: 9001, root: proj(), version: '9.9.9', features: ['show-reply'] }],
+      startServer: async (root) => { started.push(root); return { port: 9002, root, version: 't', started: true }; },
+      fetchJson: async (_url, init) => { posts.push(JSON.parse(init.body)); return { status: 200, body: { ok: true } }; },
+    });
+    assert.strictEqual(code, 0, lines[0]);
+    assert.deepStrictEqual(started, []);
+    assert.deepStrictEqual(posts[0], { path: 'deck.md', heading: '予算', slide: 1, waitMs: 0 });
+  });
+
   it('a unique heading keeps the old request and URL (no headingIndex)', async () => {
     const r = await show({ open: true, heading: 'A' });
     assert.deepStrictEqual(r.posts, [{ path: 'doc.md', heading: 'A', slide: 0, waitMs: 0 }]);
