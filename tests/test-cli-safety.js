@@ -209,14 +209,17 @@ describe('0.6.31 safety fixes', () => {
     const h = resolveHeading(content, 'A > 概要');
     assert.deepStrictEqual(h.path.map((x) => x[1]), ['A', '概要']);
     assert.strictEqual(resolveHeading(content, 'B > 概要').path[0][1], 'B');
-    // the pop-out takes it; the main window (found by text) would land on A's, so it stays ambiguous
+    // the pop-out takes it; 0.8.0: the main window too (told which of the same-named ones)
     const md = path.join(projects, 'A', 'doc.md');
     await fs.writeFile(md, content);
-    const fetchJson = async () => ({ status: 200, body: { ok: true } });
+    const posts = [];
+    const fetchJson = async (_u, init) => { posts.push(JSON.parse(init.body)); return { status: 200, body: { ok: true } }; };
     const pop = await show(md, { heading: 'B > 概要', popout: true }, { fetchJson });
     assert.strictEqual(pop.code, 0, JSON.stringify(pop.out));
-    const main = await show(md, { heading: 'B > 概要', open: true }, { fetchJson });
-    assert.strictEqual(main.out.code, 'HEADING_AMBIGUOUS');
+    const discoverServers = async () => [{ port: 1, root: projects, version: '9.9.9', features: ['show-reply', 'heading-index'] }];
+    const main = await show(md, { heading: 'B > 概要', open: true }, { fetchJson, discoverServers });
+    assert.strictEqual(main.code, 0, JSON.stringify(main.out));
+    assert.strictEqual(posts.at(-1).headingIndex, 1);
   });
 
   it('9: a reused server that finds styles elsewhere than this command is a warning in the JSON', async () => {

@@ -23,7 +23,6 @@ import WebSocket from 'ws';
 import { startTestServer } from './helpers/server.js';
 import { buildUrl, isInside, pickServer, prepareShowArgv, runShow } from '../src/cli/show.js';
 import { commands, defaultCommand, resolveCommand } from '../src/cli/registry.js';
-import { UsageError } from '../src/cli/errors.js';
 import { readFrontMatter, resolveAutoStyle } from '../src/styles/autoStyle.js';
 import { readRememberedStyle } from '../src/styles/rememberStyle.js';
 import { matchFrontMatter } from '../src/rendering/frontMatter.js';
@@ -288,9 +287,12 @@ describe('mdv show (CLI)', () => {
     assert.strictEqual(blk.posts.length + blk.opened.length, 0);
   });
 
-  it('0.6.36 --url-only without --popout is a usage error (nothing touched)', async () => {
+  it('0.8.0 --url-only without --popout: the main URL, nothing touched (it was a usage error)', async () => {
     for (const values of [{ 'url-only': true }, { 'url-only': true, open: true }]) {
-      await assert.rejects(() => run(values), (e) => e instanceof UsageError && /--url-only is for --popout/.test(e.message));
+      const r = await run(values);
+      assert.strictEqual(r.code, 0);
+      assert.strictEqual(r.out.status, 'url');
+      assert.strictEqual(r.posts.length + r.opened.length, 0);
     }
   });
 

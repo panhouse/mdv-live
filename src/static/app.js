@@ -357,6 +357,9 @@ async function init() {
     // 0.6.18: `?heading=` (the URL `mdv show --heading` prints). Read now:
     // TabManager.open() rewrites the URL (updateUrlPath) and drops the query.
     const initialHeading = new URLSearchParams(window.location.search).get('heading');
+    // 0.8.0: which of the same-named headings (only when the text is not unique)
+    const initialHeadingIndex = /^\d+$/.test(new URLSearchParams(window.location.search).get('headingIndex') || '')
+        ? Number(new URLSearchParams(window.location.search).get('headingIndex')) : undefined;
     if (!initialPath) {
         initialPath = new URLSearchParams(window.location.search).get('path') || '';
     }
@@ -368,7 +371,7 @@ async function init() {
 
         if (!isDirectoryPath) {
             await TabManager.open(cleanPath);
-            if (initialHeading) jumpToHeading(initialHeading);
+            if (initialHeading) jumpToHeading(initialHeading, undefined, initialHeadingIndex);
         }
     }
 

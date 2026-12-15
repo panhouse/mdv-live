@@ -4,17 +4,20 @@
  * Used by the WebSocket `show` message (modules/websocket.js) and the
  * initial `?heading=` query (app.js). Exact text match first, then the
  * first heading that contains the text — so `--heading 話の筋` finds
- * 「第3回（12/14）話の筋」 too.
+ * 「第3回（12/14）話の筋」 too. 0.8.0: with an index (`headingIndex`, the
+ * CLI sends it when the text is not unique) the n-th heading with exactly
+ * that text, or none.
  */
 import { elements } from './dom.js';
 import { state } from './state.js';
 import { HEADING_SELECTOR } from '../lib/blockPopout.js';
 import { goToSlide } from './marpState.js';
 
-export function findHeading(root, text) {
+export function findHeading(root, text, index) {
     const wanted = String(text || '').trim();
     if (!wanted) return null;
     const headings = [...root.querySelectorAll(HEADING_SELECTOR)];
+    if (Number.isInteger(index)) return headings.filter((h) => h.textContent.trim() === wanted)[index] || null;
     return headings.find((h) => h.textContent.trim() === wanted)
         || headings.find((h) => h.textContent.includes(wanted))
         || null;
@@ -26,7 +29,7 @@ export function findHeading(root, text) {
  * (modules/tabs.js renderActive), which would otherwise undo this jump.
  * @returns {Promise<boolean>} whether the heading was found
  */
-export async function jumpToHeading(text, slideIndex) {
+export async function jumpToHeading(text, slideIndex, index) {
     // The file's own CSS arrives asynchronously and changes heading
     // positions — scroll only after it is applied (modules/pdfStyle.js).
     await state.docStyleReady.catch(() => {});
@@ -36,7 +39,7 @@ export async function jumpToHeading(text, slideIndex) {
             // markdown heading on, look on that slide only.
             const slides = [...elements.content.querySelectorAll('.marpit > svg[data-marpit-svg]')];
             const root = slides.length && Number.isInteger(slideIndex) ? slides[slideIndex] : elements.content;
-            const heading = root ? findHeading(root, text) : null;
+            const heading = root ? findHeading(root, text, index) : null;
             if (!heading) return resolve(false);
             // 0.6.19: a heading on a Marp slide other than the shown one is
             // hidden — turn to that slide (the deck has no scroll position).

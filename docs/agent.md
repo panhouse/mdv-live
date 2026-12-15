@@ -21,7 +21,7 @@ mdv（npm の `mdv-live`）は、エージェントが書いた Markdown を、�
    - 合うスタイルが無い時（入れた直後は `default`＝`標準` だけ）は、`mdv styles new <名前> --from default --label <呼び名> --json` で作り、返った `css` のファイルを頼まれた見た目に Edit してから、その名前で決める。`default` から写した CSS は空なので、書き方は同じパッケージのサンプル `src/styles/report.example.css`（この手順書のフォルダから `../src/styles/report.example.css`。PDF の余白などは隣の `report.pdf-options.example.json`）を読んで倣う。
    - `effective:false` で `styleReason:"front-matter"`＝md の前文の `css:` が勝っている。md を直さないと替わらない＝人に「md の前文の `css:` の1行を消す」と伝え、了承を得てから Edit で消して 1 からやり直す。
    - Marp のスライド（`marp:true`）には**スライド用のスタイル**（`mdv styles --json` で `slides:true` の物）だけが効く。決めると、画面と PDF でスライド自身のテーマの後ろに足される。スライド用でないスタイル（`提案書` など文書のスタイル）を決めると `effective:false`・`styleIgnored:"not-slide-style"` が返り、スライドは Marp のテーマのまま＝スライド用のスタイルを選び直す。合う物が無ければ `mdv styles new <名前> --from default --slides --label <呼び名> --json` で作り、返った `css` を `../src/styles/slides.example.css` に倣って Edit する（`section` が1枚のスライド。セレクタは Marp がスライドの中に閉じ込める）。逆に、普通の md にスライド用のスタイルを決めると `styleIgnored:"slide-style"` で、標準の見た目のまま。
-3. `mdv show <md> --open --json` で見せる。成功の印は `shown:true`。**`shown:true` を見てから「出しました」と言う。** スタイルが `undecided` の時は画面に何も出さずに `STYLE_UNDECIDED` で止まる（`mdv pdf` と同じ）＝返った `next`（同じコマンドに `--style <style>` を足した物）の `<style>` を `styleCandidates` の1つか `styles` の名前に替えて打つ。`--style` は md ごとに覚えられ、次からは無しで通る。
+3. `mdv show <md> --open --json` で見せる。成功の印は `ok:true`（`mdv show` はどの出し方でもこれ1つ。`--open` では `shown:true` も付く）。**`ok:true` を見てから「出しました」と言う。** スタイルが `undecided` の時は画面に何も出さずに `STYLE_UNDECIDED` で止まる（`mdv pdf` と同じ）＝返った `next`（同じコマンドに `--style <style>` を足した物）の `<style>` を `styleCandidates` の1つか `styles` の名前に替えて打つ。`--style` は md ごとに覚えられ、次からは無しで通る。
    - `server` は `{port, root, version, started}`。`started:true`＝この `mdv show` がサーバーを立てた（その時だけ `pid` も付く）、`false`＝動いていた物を使った。
    - サーバーを新しく立てた時だけ `watchReady` が付く。`true`＝ファイルの見張りの準備ができてから返った（この後の md の直しは画面に届く）。`false`＝大きなフォルダで 10 秒以内に準備が終わらなかった＝その間の md の直しは画面に届かない事がある＝直す前に `http://localhost:<server.port>/api/info` の `watching` が `true` になるのを待つ。`false` に `watchReason:"depth"` が付いた時は、その md が見張りの深さ（`mdv.config.json` の `depth`・既定 3）より下にあり、待っても直しは画面に届かない＝人に伝える（md を浅い所に置くか `depth` を上げてサーバーを立て直す。どちらも人の了承を得てから）。
 
@@ -29,11 +29,10 @@ PDF は 1・2 の後に `mdv pdf <md> [-o <out.pdf>] --json`（成功の印 `ok:
 
 | やりたい事 | コマンド | 成功の印 |
 |---|---|---|
-| 見せる | `mdv show <md> [--heading <見出し>] --open --json` | `shown:true` |
-| 節だけ別ウィンドウで | `mdv show <md> --heading <見出し> --popout --json` | `shown:true`・`view:"popout"` |
-| コードブロック1つだけ別ウィンドウで | `mdv show <md> [--heading <見出し>] --popout --block [n] --json` | 同上 |
-| アプリ内のブラウザ（Codex・ChatGPT）で節を別タブに | 上の2つに `--url-only` を足し、返った `url` を新しいタブで開く（mdv はウィンドウを開かない。`--url-only` は `--popout` の時だけ） | `status:"url"`・`url` |
-| URL だけ（画面は変えない）。人の画面のブラウザを開けない所（Codex などの枠の中・アプリ内のブラウザ）で文書全体を見せる時もこれ | `mdv show <md> [--heading <見出し>] --json` で返った `url` を、アプリ内のブラウザで開くか人に渡す | `status:"ready"`・`url` |
+| 見せる | `mdv show <md> [--heading <見出し>] --open --json` | `ok:true` |
+| 節だけ別ウィンドウで | `mdv show <md> --heading <見出し> --popout --json` | `ok:true` |
+| コードブロック1つだけ別ウィンドウで | `mdv show <md> [--heading <見出し>] --popout --block [n] --json` | `ok:true` |
+| URL だけ（mdv はウィンドウを開かず、画面も変えない）。人の画面のブラウザを開けない所（Codex などの枠の中・アプリ内のブラウザ）で見せる時 | 上の3つのどれにも `--url-only` を足し、返った `url` をアプリ内のブラウザ（新しいタブ）で開くか人に渡す | `ok:true`（`status:"url"`） |
 | 案件の既定を決める | `mdv style <フォルダ> <名前> --json` | `ok:true`・`effective:true` |
 | 決めたスタイルを外す | `mdv style <md かフォルダ> --unset --json` | `ok:true` |
 | スタイルを写して直す | `mdv styles new <新しい名前> --from <元> [--label <呼び名>] [--for <何向け>] --json` | `ok:true`（返った `css` を Edit で直し、2 で当てる） |
@@ -49,7 +48,7 @@ JSON に `warning` が在れば、使い回したサーバーが別のスタイ�
 
 ## 決まり
 
-- `--heading <見出し>` は `#` を付けない見出しの字。完全一致 → 無ければその字を含む見出しが1つならそれ。決まらなければ画面に触らず `HEADING_AMBIGUOUS`／`HEADING_NOT_FOUND` と `candidates` を返す＝会話に合う物を選んで打ち直す。`A > 概要`（道筋）の形の候補をそのまま渡せるのは `--popout` の時だけ。`--open` で同じ字の見出しが2つ以上在る時（`HEADING_AMBIGUOUS`）は、その節だけを `--heading '<道筋>' --popout` で出すか、`--heading` を外して文書ごと `--open` で出す（md の見出しを直すのは頼まれた時だけ）。
+- `--heading <見出し>` は `#` を付けない見出しの字。完全一致 → 無ければその字を含む見出しが1つならそれ。決まらなければ画面に触らず `HEADING_AMBIGUOUS`／`HEADING_NOT_FOUND` と `candidates` を返す＝会話に合う物を選んで打ち直す。`candidates` の `A > 概要`（道筋）の形は、どの出し方（`--open`・`--popout`・`--url-only`）にもそのまま渡せる。
 - `--popout` は、その見出しから次の同じ深さか浅い見出しの手前までを別ウィンドウに出す（`--heading` か `--block` が要る・`--open` と一緒に付けない）。`--block [n]` は `--heading` が在ればその節の n 番目、無ければファイルの n 番目、番号なし＝1。同じ部分は同じウィンドウ、別の部分は別のウィンドウ。Marp のスライドの節は別ウィンドウに出せない（`USAGE`）＝`--heading <見出し> --open` で出す。
 - スタイルの決める順は 前文の `css:` → 覚えた物（`mdv style <md> <名前>` か `mdv show/pdf --style <名前>` で、案件の `.mdv/state.json` に覚える。md は書き換えない）→ `mdv.config.json`（md のフォルダから案件のフォルダまで）→ 既定。`styleReason` はどこから読んだか（`front-matter`／`remembered`／`mdv.config.json`／`default`／`undecided`。`mdv show/pdf --style` を付けた時だけ `option`）。
 - 案件＝`~/projects/<案件>`、無ければ git の root、無ければ md のフォルダ。CSS も PDF の設定（`pdfOptions`・前文の `pdf-options:`）も案件の中かスタイルの置き場の物しか使わない。`mdv style <フォルダ>` は `~/projects/<案件>` の中だけ（外のフォルダはファイルごとに `mdv style <md> <名前>` で決める）、`mdv style <md>` もリンクで別の案件を指すフォルダ越しには書かない（どちらも `OUTSIDE_PROJECT`）。
@@ -78,7 +77,7 @@ JSON に `warning` が在れば、使い回したサーバーが別のスタイ�
 | `BAD_ROOT` | show | `--root` のフォルダにその md が入っていない |
 | `BAD_PDF_OPTIONS` | pdf | `--pdf-options` が JSON のファイルのパスでない |
 | `SERVER_START_DENIED` | show | サンドボックスがサーバーの起動（ポートの listen）を止めた可能性。枠の外で `mdv <案件フォルダ> --no-browser` を立てて打ち直す |
-| `NO_WINDOW` | show | ウィンドウが 20 秒で答えない。もう一度打つ。だめなら `--open`・`--popout`・`--block`・`--url-only` を外して打ち直し（`--heading` は残してよい）、返った `url` を人に渡す |
+| `NO_WINDOW` | show | ウィンドウが 20 秒で答えない。もう一度打つ。だめなら同じコマンドに `--url-only` を足して打ち直し、返った `url` を人に渡す |
 | `SERVER_CHANGED` | show | 立てたサーバーの準備を待つ間に、そのポートを別のサーバーが取った。何も見せていない＝同じコマンドを打ち直す |
 | `READ_FAILED` | pdf | md が読めない（権限など）。何も覚えていない。人に伝える |
 | `SHOW_TIMEOUT`／`PART_NOT_FOUND` | show | ウィンドウが答えない／その節・ブロックが見つからない（前の表示のまま）。md を確かめて打ち直す |

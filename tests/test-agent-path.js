@@ -6,6 +6,12 @@
  *     remembered, so the same command then shows it.
  *     Red without the fix: show --open answers shown:true over the
  *     built-in look while the project has styles/ to pick from.
+ * C3  one way to point at a heading and one way to get only the URL, in
+ *     every mode: the heading path a HEADING_AMBIGUOUS answer offers
+ *     (`B > 概要`) works for --open and the plain URL too, --url-only works
+ *     without --popout, and ok:true is the one success sign.
+ *     Red without the fix: --open with the path is HEADING_AMBIGUOUS again
+ *     (the dead end), --url-only without --popout is a usage error.
  */
 
 import { after, before, describe, it } from 'node:test';
@@ -16,7 +22,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { runShow } from '../src/cli/show.js';
+import { buildUrl, runShow } from '../src/cli/show.js';
 
 const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'mdv.js');
 
@@ -102,5 +108,85 @@ describe('C1 show --open stops on an undecided style, like pdf', () => {
     assert.strictEqual(out.styleReason, 'undecided');
     assert.deepStrictEqual(out.styleCandidates, [path.join(proj(), 'styles', 'contract.css')]);
     assert.match(out.next, /^mdv pdf .*doc\.md.* --style <style> --json$/);
+  });
+});
+
+describe('C3 the same heading and URL-only form in every mode', () => {
+  let home;
+  const proj = () => path.join(home, 'projects', 'p');
+  const doc = () => path.join(proj(), 'doc.md');
+  const TEXT = '# A\n\n## 概要\n\nAの話\n\n# B\n\n## 概要\n\nBの話\n';
+
+  before(async () => {
+    home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-c3-')));
+    await fs.mkdir(proj(), { recursive: true });
+    await fs.writeFile(doc(), TEXT);
+  });
+  after(async () => { await fs.rm(home, { recursive: true, force: true }); });
+
+  async function show(values, features = ['show-reply', 'heading-index']) {
+    const lines = [];
+    const posts = [];
+    const opened = [];
+    const started = [];
+    const code = await runShow({ values: { json: true, ...values }, positionals: [doc()] }, {
+      write: (l) => lines.push(l),
+      home,
+      openWaitMs: 500,
+      discoverServers: async () => [{ port: 9001, root: proj(), version: '9.9.9', features }],
+      startServer: async (root) => { started.push(root); return { port: 9002, root, version: 't', started: true }; },
+      fetchJson: async (_url, init) => { posts.push(JSON.parse(init.body)); return { status: 200, body: { ok: true } }; },
+      openUrl: async (u) => { opened.push(u); },
+    });
+    return { code, out: JSON.parse(lines[0]), posts, opened, started };
+  }
+
+  it('the path offered by HEADING_AMBIGUOUS is taken by --open: the window is told which of the same-named headings', async () => {
+    const amb = await show({ open: true, heading: '概要' });
+    assert.strictEqual(amb.out.code, 'HEADING_AMBIGUOUS');
+    assert.deepStrictEqual(amb.out.candidates, ['A > 概要', 'B > 概要']);
+    const r = await show({ open: true, heading: amb.out.candidates[1] });
+    assert.strictEqual(r.code, 0, JSON.stringify(r.out));
+    assert.strictEqual(r.out.ok, true);
+    assert.strictEqual(r.out.shown, true);
+    assert.deepStrictEqual(r.posts, [{ path: 'doc.md', heading: '概要', headingIndex: 1, slide: 0, waitMs: 0 }]);
+    assert.strictEqual(r.out.url, buildUrl(9001, 'doc.md', '概要', 1));
+    assert.strictEqual(new URL(r.out.url).searchParams.get('headingIndex'), '1');
+  });
+
+  it('a running server too old to know headingIndex is not reused for a same-named heading (a new one starts next to it)', async () => {
+    const r = await show({ open: true, heading: 'B > 概要' }, ['show-reply']);
+    assert.strictEqual(r.code, 0);
+    assert.deepStrictEqual(r.started, [proj()]);
+    assert.strictEqual(r.out.server.port, 9002);
+    const unique = await show({ open: true, heading: 'A' }, ['show-reply']);
+    assert.deepStrictEqual(unique.started, []);
+  });
+
+  it('a unique heading keeps the old request and URL (no headingIndex)', async () => {
+    const r = await show({ open: true, heading: 'A' });
+    assert.deepStrictEqual(r.posts, [{ path: 'doc.md', heading: 'A', slide: 0, waitMs: 0 }]);
+    assert.strictEqual(new URL(r.out.url).searchParams.has('headingIndex'), false);
+  });
+
+  it('--url-only works without --popout (alone or with --open): the main URL, nothing asked or opened', async () => {
+    for (const values of [{ 'url-only': true, heading: 'B > 概要' }, { 'url-only': true, open: true, heading: 'B > 概要' }]) {
+      const r = await show(values);
+      assert.strictEqual(r.code, 0, JSON.stringify(r.out));
+      assert.strictEqual(r.out.ok, true);
+      assert.deepStrictEqual({ status: r.out.status, shown: r.out.shown, view: r.out.view }, { status: 'url', shown: false, view: 'main' });
+      assert.strictEqual(r.out.url, buildUrl(9001, 'doc.md', '概要', 1));
+      assert.strictEqual(r.posts.length + r.opened.length, 0);
+    }
+  });
+
+  it('every success answers ok:true with a url and shown (the one success sign is ok:true)', async () => {
+    for (const values of [{}, { open: true }, { 'url-only': true }, { popout: true, heading: 'B > 概要' }, { popout: true, 'url-only': true, heading: 'B > 概要' }]) {
+      const r = await show(values);
+      assert.strictEqual(r.code, 0, JSON.stringify(values));
+      assert.strictEqual(r.out.ok, true);
+      assert.strictEqual(typeof r.out.url, 'string');
+      assert.strictEqual(typeof r.out.shown, 'boolean');
+    }
   });
 });
