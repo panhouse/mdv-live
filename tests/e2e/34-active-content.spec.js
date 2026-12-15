@@ -29,8 +29,10 @@ test.beforeAll(async () => {
     'v-raw.md': 'victim\n',
     'v-link.md': 'victim\n',
     'v-srcdoc.md': 'victim\n',
+    'v-clobber.md': 'victim\n',
     'doc.md': `# Doc\n\n<img src="nope.png" onerror="${del('v-md.md')}">\n\n<a id="jl" href="javascript:${del('v-link.md')}">link</a>\n\n本文です。\n`,
     'keep.md': `# Keep\n\n<input id="jsv" value="JavaScript: 入門">\n\n<iframe id="sd" srcdoc="<p id='inner'>見本の中身</p>"></iframe>\n\n<iframe id="sdx" srcdoc="<script>${del('v-srcdoc.md').replace(/'/g, '&quot;')}</script>"></iframe>\n\n本文です。\n`,
+    'clobber.md': `# Clobber\n\n<form id="cf" onmouseover="${del('v-clobber.md')}"><input name="attributes"><input name="getAttribute"><input name="removeAttribute"><input name="localName"><input name="hasAttribute"></form>\n\n<img src="nope.png" onerror="${del('v-clobber.md')}">\n\nクロバーの本文\n`,
     'deck.md': `---\nmarp: true\n---\n\n# Slide\n\n<img src="nope.png" onerror="${del('v-marp.md')}">\n`,
     'pop.md': `# Pop\n\n## 節\n\n<img src="nope.png" onerror="${del('v-popout.md')}">\n\nポップの本文\n`,
     'pdeck.md': `---\nmarp: true\n---\n\n# Presenter\n\n<img src="nope.png" onerror="${del('v-presenter.md')}">\n`,
@@ -121,4 +123,18 @@ test('text that mentions javascript: and an iframe srcdoc sample stay; the srcdo
   await expect(page.frameLocator('#content #sd').locator('#inner')).toHaveText('見本の中身');
   await settle(page);
   expect(await exists('v-srcdoc.md')).toBe(true);
+});
+
+// Astra's 2nd review: a <form> whose inputs are named like DOM members
+// (attributes, getAttribute, removeAttribute...) shadows them on the form
+// element — reading el.attributes threw, and nothing of the document was
+// drawn. The stripping reads them from Element.prototype instead.
+test('a form with inputs named like DOM members does not stop the drawing, and is still stripped', async ({ page }) => {
+  await page.goto(`${server.baseURL}/?path=clobber.md`);
+  await expect(page.locator('#content')).toContainText('クロバーの本文');
+  // read through the prototype: the form shadows getAttribute here too
+  expect(await page.locator('#content #cf').evaluate((el) => globalThis.Element.prototype.hasAttribute.call(el, 'onmouseover'))).toBe(false);
+  await page.locator('#content #cf').hover();
+  await settle(page);
+  expect(await exists('v-clobber.md')).toBe(true);
 });

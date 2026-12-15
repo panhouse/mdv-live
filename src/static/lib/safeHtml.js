@@ -41,25 +41,40 @@ function isScriptUrl(value) {
   return SCRIPT_URL.test(value.replace(IGNORED_IN_SCHEME, ''));
 }
 
+// A <form> exposes its inputs by name as its own properties (and a document
+// its forms/images): <input name="attributes"> shadows form.attributes, and
+// reading it threw — nothing of the document was drawn. So every DOM member
+// is read from the prototype, never from the node.
+const E = Element.prototype;
+const localNameOf = Object.getOwnPropertyDescriptor(E, 'localName').get;
+
+function querySelectorAllOf(root, selector) {
+  const { Document, DocumentFragment } = globalThis;
+  const proto = root instanceof Document ? Document.prototype
+    : root instanceof DocumentFragment ? DocumentFragment.prototype : E;
+  return proto.querySelectorAll.call(root, selector);
+}
+
 /**
  * Strip active content from every element under `root` in place.
  * @param {ParentNode} root - an element, a DocumentFragment or a Document
  */
 export function stripActiveContent(root) {
-  root.querySelectorAll(DROP_ELEMENTS).forEach((el) => el.remove());
-  root.querySelectorAll('*').forEach((el) => {
-    const animatesUrl = URL_ATTRS.has((el.getAttribute('attributeName') || '').toLowerCase());
-    for (const { name, value } of [...el.attributes]) {
+  querySelectorAllOf(root, DROP_ELEMENTS).forEach((el) => E.remove.call(el));
+  querySelectorAllOf(root, '*').forEach((el) => {
+    const animatesUrl = URL_ATTRS.has((E.getAttribute.call(el, 'attributeName') || '').toLowerCase());
+    for (const name of E.getAttributeNames.call(el)) {
+      const value = E.getAttribute.call(el, name) || '';
       const lower = name.toLowerCase();
       if (lower.startsWith('on') || DROP_ATTRS.has(lower)
         || (URL_ATTRS.has(lower) && isScriptUrl(value))
         || (animatesUrl && ANIMATION_VALUE_ATTRS.has(lower)
           && SCRIPT_URL_ITEM.test(value.replace(IGNORED_IN_SCHEME, '')))) {
-        el.removeAttribute(name);
+        E.removeAttribute.call(el, name);
       }
     }
-    if (el.localName === 'iframe' && el.hasAttribute('srcdoc')) {
-      el.setAttribute('sandbox', '');
+    if (localNameOf.call(el) === 'iframe' && E.hasAttribute.call(el, 'srcdoc')) {
+      E.setAttribute.call(el, 'sandbox', '');
     }
   });
 }
