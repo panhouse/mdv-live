@@ -8,7 +8,7 @@
  * #diffConfirmBtn — same elements, same handlers, same shown/disabled rules
  * from reviewMode.js / diffReview.js) are moved into a small bar at the
  * bottom right with the Marp nav's look (`.marp-nav`), with its × (hide)
- * and N (show again):
+ * and N (show again). It can be dragged like the deck's nav (barDrag.js, 0.8.3):
  *
  *  - a Marp deck: into the deck's own `.marp-nav`, before its × — one bar,
  *    not two. contentRenderer.js rebuilds that nav on every render, so they
@@ -22,6 +22,7 @@
  */
 import { elements } from './dom.js';
 import { state } from './state.js';
+import { attachBarDrag } from './barDrag.js';
 
 const CLOSE_ICON = `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
@@ -43,6 +44,7 @@ export const PresentReviewBar = {
         close.addEventListener('click', () => bar.classList.add('hidden'));
         bar.append(close);
         this._bar = bar;
+        attachBarDrag(bar);
         this._place();
         new MutationObserver(() => this._place()).observe(elements.content, { childList: true });
         document.addEventListener('keydown', (e) => this._onKey(e));
