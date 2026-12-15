@@ -2,7 +2,7 @@
  * Guards against vendor drift: scripts/sync-vendor.js copies installed
  * package versions into src/static/vendor/, but nothing previously
  * recorded/checked which version was actually synced. If a devDependency
- * (mermaid, html2pdf.js, @highlightjs/cdn-assets) is bumped in package.json
+ * (mermaid, @highlightjs/cdn-assets) is bumped in package.json
  * without re-running `node scripts/sync-vendor.js`, the vendored file
  * silently goes stale. This test fails loudly in that case by comparing
  * src/static/vendor/versions.json (written by sync-vendor.js) against the
@@ -32,9 +32,9 @@ describe('src/static/vendor/versions.json', () => {
     assert.ok(Object.keys(versions).length > 0, 'versions.json should record at least one package');
   });
 
-  it('records mermaid, html2pdf.js, and @highlightjs/cdn-assets', () => {
+  it('records mermaid and @highlightjs/cdn-assets', () => {
     const versions = JSON.parse(readFileSync(versionsPath, 'utf-8'));
-    for (const pkgName of ['mermaid', 'html2pdf.js', '@highlightjs/cdn-assets']) {
+    for (const pkgName of ['mermaid', '@highlightjs/cdn-assets']) {
       assert.ok(
         Object.hasOwn(versions, pkgName),
         `versions.json should record a version for ${pkgName}`

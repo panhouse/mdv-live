@@ -92,7 +92,7 @@ src/
     │                             #   debounce, marpZoom, marpDiffMap, notesEditor,
     │                             #   presenterSaveRouting
     └── vendor/                   # offline-vendored highlight.js/mermaid/tailwind/
-                                  #   html2pdf + versions.json (see sync-vendor.js)
+                                  #   versions.json (see sync-vendor.js)
 tests/
 ├── *.js                          # unit/integration (node --test), one server
 │                                 #   per file via tests/helpers/server.js

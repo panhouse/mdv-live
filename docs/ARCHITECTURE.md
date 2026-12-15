@@ -145,8 +145,8 @@ from `app.js`).
 | `blockPopout.js` | 0.6.18 — pop-out anchors: a part is addressed by its heading path (section) or heading path + section-local block (`outline`, `resolveAnchor`, `popoutKey`, `matchHeading`), never a document-wide index; 0.6.19: a block is followed by its content (`pickBlock`/`lineSimilarity`), so two swapped blocks never trade places; shared by `modules/popoutButtons.js`, `static/popout.html` and `mdv show --popout`. Unit-tested in `tests/test-block-popout.js`. |
 | `presenterSaveRouting.js` | `createSaveRouter()` — the Presenter window's save-routing/failover protocol (which main window a note edit routes to, find-saver/saver-here re-pinning, ack-timeout failover, `note-saved` ack classification), extracted DOM-free from `presenter.html`'s inline script for unit-test coverage. Unit-tested without a browser (`tests/test-presenter-save-routing.js`). See §2.3. |
 
-`src/static/vendor/` holds offline copies of highlight.js, mermaid, tailwind,
-and html2pdf.js (no CDN dependency — mdv works fully offline). `versions.json`
+`src/static/vendor/` holds offline copies of highlight.js, mermaid and
+tailwind (no CDN dependency — mdv works fully offline). `versions.json`
 records what's vendored; `scripts/sync-vendor.js` re-populates it and
 `tests/test-vendor-versions.js` asserts no drift against `node_modules`.
 
