@@ -58,9 +58,11 @@ export const PrintManager = {
 
     printHtmlPreview(_fileName) {
         const iframe = elements.content.querySelector('.html-preview iframe');
-        if (iframe && iframe.contentWindow) {
-            iframe.contentWindow.print();
-        }
+        if (!iframe) return;
+        // 0.7.4: the previewed page has its own (opaque) origin, so its
+        // window can't be told to print from here — open it in a tab of its
+        // own, where the browser's print works.
+        window.open(iframe.src, '_blank', 'noopener');
     },
 
     async exportPdf(filePath, { auto = false } = {}) {

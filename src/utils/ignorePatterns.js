@@ -9,20 +9,21 @@
  * the tree but were not watched, so external changes to them never
  * refreshed the UI.
  *
- * Two matching styles are exported because the two call sites see
- * different inputs:
+ * One rule, two shapes for the two call sites:
  *  - `src/api/tree.js` walks one directory level at a time and only has
  *    the bare entry `name` → use `isIgnoredName`.
- *  - chokidar walks recursively and matches against full paths it
- *    discovers → pass `CHOKIDAR_IGNORED` straight to its `ignored` option.
+ *  - chokidar walks recursively and gives full paths → `ignoredBelow(root)`
+ *    applies `isIgnoredName` to each name below the root.
  */
+
+import path from 'node:path';
 
 /**
  * Canonical list of ignored directory/file names (documentation + the
  * non-dotfile part of `isIgnoredName`). Dotfiles are handled separately
- * (any name starting with `.` is hidden, mirroring the watcher's
- * `/(^|[/\\])\../` rule) so several of these overlap with that rule; they
- * are still listed for clarity on what is intentionally hidden.
+ * (any name starting with `.` is hidden) so several of these overlap with
+ * that rule; they are still listed for clarity on what is intentionally
+ * hidden.
  */
 export const IGNORED_NAMES = Object.freeze([
   'node_modules',
@@ -59,29 +60,18 @@ export function isIgnoredName(name) {
 }
 
 /**
- * Regex array for chokidar's `ignored` option (matches against the full
- * paths chokidar walks). Verbatim from the pre-consolidation
- * `src/watcher.js` list — chokidar's watch behavior is unchanged by this
- * refactor.
+ * chokidar's `ignored` matcher for a watcher on `rootDir` (src/watcher.js).
+ * The same names as the tree (`isIgnoredName`), applied to each name of the
+ * path BELOW the root. 0.7.4: this used to be a separate regex list over the
+ * full path, so a root under ~/.claude or build/ ignored every file in it,
+ * and building.md matched /build/.
+ * @param {string} rootDir - The watched root, as given to chokidar.watch
+ * @returns {(p: string) => boolean} True if chokidar should skip `p`
  */
-export const CHOKIDAR_IGNORED = Object.freeze([
-  /(^|[/\\])\../,  // Dotfiles
-  /node_modules/,
-  /\.git/,
-  /__pycache__/,
-  /\.pyc$/,
-  /\.cache/,
-  /\.pytest_cache/,
-  /\.mypy_cache/,
-  /\.ruff_cache/,
-  /venv/,
-  /\.venv/,
-  /dist/,
-  /build/,
-  /\.next/,
-  /\.nuxt/,
-  /coverage/,
-  /\.DS_Store/,
-  /Thumbs\.db/,
-  /desktop\.ini/,
-]);
+export function ignoredBelow(rootDir) {
+  return (p) => {
+    const rel = path.relative(rootDir, p);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+    return rel.split(path.sep).some(isIgnoredName);
+  };
+}

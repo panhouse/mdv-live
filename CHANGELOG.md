@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.4] - 2026-12-15
+
+データを黙って消す・壊す動きを止める直し。画面の機能は今のまま。
+
+- 表示する md・Marp・HTML の中のスクリプトが、ビューアーの書き込みの口（削除・保存・移動）を打てないようにした。前は md の `<img onerror>` や `javascript:` のリンク、プレビューした HTML の `<script>` が、同じ origin のままファイルを消せた。md と Marp の HTML は、画面に入れる前に `<script>`・`<base>`・`on…` 属性・フォームの送り先と、URL を取る属性（`href`・`src` 等）のうち `javascript:` で始まる物を落とす（本体・別ウィンドウ・発表者ビュー）。`javascript:` の字を含むだけの文（入力欄の値など）は残す。iframe の `srcdoc` は残し、その iframe をスクリプトの動かない sandbox に入れる。このため `srcdoc` の中から同じフォルダの画像（`/raw/` の下）は読み込めない。HTML・SVG・XML のファイルは `/raw/` から別の origin（CSP の sandbox）で配る。プレビューの HTML の中のスクリプトは今までどおり動くが、同じフォルダの他のファイルを `fetch` で読む事はできなくなった。HTML プレビューの印刷は、別のタブで開いて印刷する形にした。
+- 開いているフォルダそのもの（`.`）の削除・移動を断る（`ROOT_FORBIDDEN`）。前はフォルダごと消えた。
+- 既に在る名前への移動・アップロードを断る（`ALREADY_EXISTS`）。前は元のファイルが黙って置き換わった。大文字小文字だけの名前の変更は通る。
+- 既に在るバイナリのファイル（PDF・Office・画像、中身に NUL を含む物）への文字の保存を断る（`NOT_TEXT_FILE`）。md やテキストの保存と新しいファイルの作成は今までどおり。
+- `mdv -l`／`mdv -k` は、待ち受けているポートの `/api/info` が MDV として答えたプロセスだけを数える。前はコマンド行に `mdv` の字を含むだけの別の node（`mdv-tools` の下のサーバー等）も止めた。
+- 範囲つきのダウンロード（動画の再生）で、読めないファイルを頼まれてもサーバーが落ちない。
+- 見張りの除外を、ツリーと同じ1つの一覧にし、開いたフォルダより下の名前ごとに当てる。前は開いたフォルダのパスに `.claude`・`build`・`dist` 等を含むと中の全部の変更が画面に届かず、`building.md` のような名前も届かなかった。
+- タブを閉じた後、閉じたファイルの変更が残ったタブ（画像・PDF 等）に描かれていたのを直した。受けた更新はそのタブのファイルの物だけを描き、閉じた後は表示中のファイルを見張り直す。
+
 ## [0.7.3] - 2026-12-15
 
 - Marp のスライド（前文 `marp: true`）にも、選んだスタイルが効くようにした。スタイルの台帳 `styles.json` で `"slides": true` を付けたスタイル（スライド用）だけが Marp に効き、画面と PDF（`mdv pdf`・画面の PDF ボタン）の両方で、スライド自身のテーマの後ろに足される（前は Marp にはどのスタイルも当たらず、手順書どおりの AI は素の Marp の見た目しか出せなかった）。

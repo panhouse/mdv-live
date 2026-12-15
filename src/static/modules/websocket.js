@@ -257,6 +257,10 @@ export const WebSocketManager = {
 
     handleFileUpdate(data) {
         const tab = state.tabs[state.activeTabIndex];
+        // 0.7.4: only the file this tab shows — an update for another file
+        // (one just closed or switched away from, still in flight or still
+        // watched) was drawn over this tab and could be saved into it.
+        if (!tab || data.path !== tab.path) return;
 
         if (data.fileType === 'image' && data.reload) {
             this._contentRenderer.renderImage(tab.imageUrl, tab.name);

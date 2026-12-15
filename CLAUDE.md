@@ -123,8 +123,9 @@ tests/
    (`src/utils/path.js`) — symlink-aware, rejects traversal/absolute/null-byte
    paths. Don't hand-roll a new path-join-and-hope check.
 6. **The ignore list lives in `src/utils/ignorePatterns.js`** — `isIgnoredName`
-   (tree.js, single-level) and `CHOKIDAR_IGNORED` (watcher.js, recursive) must
-   stay in sync; that's why they're one module. Don't add a third copy.
+   (tree.js, single-level) and `ignoredBelow(root)` (watcher.js — the same
+   names, applied to each name below the root) share one list. Don't add a
+   second copy.
 7. **Frontend: one manager per module, pure ESM, zero build step.** New
    frontend features get a new file under `src/static/modules/` (or
    `src/static/lib/` if it's DOM-free/reusable), imported by `app.js`. Where a

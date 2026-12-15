@@ -11,20 +11,20 @@
  */
 
 import fs from 'fs/promises';
-import { createReadStream } from 'fs';
+import { pipeline } from 'stream';
 import path from 'path';
 import mime from 'mime-types';
 import { getFileType } from '../utils/fileTypes.js';
 import { renderFile } from '../rendering/index.js';
 import { renderXlsxPreview, renderPptxPreview, renderDocxPreview } from '../rendering/office.js';
-import { resolveWithinRoot } from '../utils/path.js';
+import { resolveWithinRoot, isRootPath, isTaken } from '../utils/path.js';
 import { escapeHtml } from '../utils/html.js';
 import { mkError, sendError, ERROR_STATUS } from '../utils/errors.js';
 import { atomicWrite } from '../utils/atomicWrite.js';
 import { withLock } from '../concurrency/pathLock.js';
 import { makeOriginGuard } from './middleware/originGuard.js';
 import { broadcastTreeUpdate } from '../websocket.js';
-import { OFFICE_PREVIEW_MAX_BYTES } from '../config/constants.js';
+import { BINARY_SNIFF_BYTES, OFFICE_PREVIEW_MAX_BYTES } from '../config/constants.js';
 
 // Maps a lowercase extension to the office.js renderer that understands it.
 // Kept next to fileTypes.js's officePreview flag (which decides *whether* to
@@ -43,6 +43,34 @@ const OFFICE_RENDERERS = {
  */
 async function pathExists(fullPath) {
   return fs.access(fullPath).then(() => true).catch(() => false);
+}
+
+/**
+ * Whether an existing file is binary: its type says so (PDF, Office,
+ * images...) or its first bytes hold a NUL (a type the table does not know,
+ * e.g. a database). 0.7.4: a text save used to replace such a file. When
+ * the bytes cannot be read (write-only), the type alone decides.
+ * @param {string} fullPath - Absolute path of an existing file
+ * @param {string} relativePath - Path as named by the client (for the type)
+ * @returns {Promise<boolean>}
+ */
+async function isBinaryFile(fullPath, relativePath) {
+  if (getFileType(relativePath).binary) return true;
+  let handle;
+  try {
+    handle = await fs.open(fullPath, 'r');
+  } catch (err) {
+    // a file we may write but not read (chmod 200): the name decides
+    if (err.code === 'EACCES' || err.code === 'EPERM') return false;
+    throw err;
+  }
+  try {
+    const buf = Buffer.alloc(BINARY_SNIFF_BYTES);
+    const { bytesRead } = await handle.read(buf, 0, buf.length, 0);
+    return buf.subarray(0, bytesRead).includes(0);
+  } finally {
+    await handle.close();
+  }
 }
 
 /**
@@ -161,6 +189,13 @@ async function tryBuildOfficePreviewResponse(fullPath, name, icon, downloadUrl, 
  *   (the contract createMdvServer maintains — see src/server.js).
  * @returns {void}
  */
+/** MIME types a browser runs script in when shown (see /raw/*). */
+const SCRIPTABLE_TYPES = new Set([
+  'text/html', 'application/xhtml+xml', 'image/svg+xml', 'application/xml', 'text/xml'
+]);
+// Same allowances the HTML preview iframe had, minus allow-same-origin.
+const RAW_SANDBOX_CSP = 'sandbox allow-scripts allow-forms allow-modals';
+
 export function setupFileRoutes(app, options = {}) {
   const { rootDir } = app.locals;
   const originGuard = makeOriginGuard(options);
@@ -182,6 +217,14 @@ export function setupFileRoutes(app, options = {}) {
 
       const mimeType = mime.lookup(fullPath) || 'application/octet-stream';
       res.setHeader('Content-Type', mimeType);
+      // 0.7.4: a page that can run script (an .html/.svg in the folder)
+      // gets its own opaque origin, wherever it is shown — the HTML preview
+      // iframe, an <iframe>/<object> in a .md, or opened directly. Its
+      // fetches then carry `Origin: null`, which the write routes' Origin
+      // guard rejects; same-origin it could delete/overwrite any file.
+      if (SCRIPTABLE_TYPES.has(mimeType)) {
+        res.setHeader('Content-Security-Policy', RAW_SANDBOX_CSP);
+      }
       res.sendFile(fullPath);
     } catch (err) {
       if (err.code === 'ENOENT') {
@@ -270,6 +313,13 @@ export function setupFileRoutes(app, options = {}) {
     // failures fall back to the validated fullPath — atomicWrite then
     // surfaces the underlying fs error as before.
     const isNewFile = !(await pathExists(fullPath));
+    try {
+      if (!isNewFile && await isBinaryFile(fullPath, relativePath)) {
+        return sendError(res, mkError('NOT_TEXT_FILE', 'A binary file cannot be overwritten with text'));
+      }
+    } catch (err) {
+      return sendError(res, toReadError(err));
+    }
     let targetPath = fullPath;
     try {
       targetPath = isNewFile
@@ -322,6 +372,9 @@ export function setupFileRoutes(app, options = {}) {
     }
     if (!valid) {
       return sendError(res, mkError('ACCESS_DENIED', 'Access denied'));
+    }
+    if (isRootPath(fullPath, rootDir)) {
+      return sendError(res, mkError('ROOT_FORBIDDEN', 'The open folder itself cannot be deleted'));
     }
 
     await withLock(fullPath, async () => {
@@ -381,6 +434,9 @@ export function setupFileRoutes(app, options = {}) {
     if (!sourceResult.valid || !destResult.valid) {
       return sendError(res, mkError('ACCESS_DENIED', 'Access denied'));
     }
+    if (isRootPath(sourceResult.fullPath, rootDir) || isRootPath(destResult.fullPath, rootDir)) {
+      return sendError(res, mkError('ROOT_FORBIDDEN', 'The open folder itself cannot be moved or replaced'));
+    }
 
     // Serialized on the source path (the identity of the entity being
     // moved). The destination is deliberately NOT also locked: nested
@@ -388,6 +444,10 @@ export function setupFileRoutes(app, options = {}) {
     // would otherwise need special-casing.
     await withLock(sourceResult.fullPath, async () => {
       try {
+        // fs.rename replaces an existing destination without a word.
+        if (await isTaken(destResult.fullPath, sourceResult.fullPath)) {
+          return sendError(res, mkError('ALREADY_EXISTS', 'A file or folder with that name already exists'));
+        }
         await fs.rename(sourceResult.fullPath, destResult.fullPath);
         notifyTreeUpdate(app);
         res.json({ success: true });
@@ -437,6 +497,11 @@ export function setupFileRoutes(app, options = {}) {
       const chunkSize = end - start + 1;
       const mimeType = mime.lookup(fullPath) || 'application/octet-stream';
 
+      // 0.7.4: open before the 206 goes out, so an unreadable file is an
+      // error answer; and stream through pipeline(), so a read error later
+      // ends this response instead of the whole server (an 'error' event
+      // with no listener).
+      const handle = await fs.open(fullPath, 'r');
       res.writeHead(206, {
         'Content-Range': `bytes ${start}-${end}/${fileSize}`,
         'Accept-Ranges': 'bytes',
@@ -444,7 +509,11 @@ export function setupFileRoutes(app, options = {}) {
         'Content-Type': mimeType,
       });
 
-      createReadStream(fullPath, { start, end }).pipe(res);
+      pipeline(handle.createReadStream({ start, end }), res, (err) => {
+        if (err && err.code !== 'ERR_STREAM_PREMATURE_CLOSE') {
+          console.error('Download stream error:', err.message);
+        }
+      });
     } catch (err) {
       if (err.code === 'ENOENT') {
         return sendError(res, mkError('NOT_FOUND', 'File not found'));

@@ -51,6 +51,10 @@ export const ERROR_STATUS = Object.freeze({
   CATALOG_INVALID: 500, // a preset folder's styles.json is not the documented shape
   // 0.6.41: a window's write names another server (X-Mdv-Server) — another folder took the port
   SERVER_CHANGED: 409,
+  // 0.7.4: the write routes refuse what silently destroys data
+  ROOT_FORBIDDEN: 403, // delete/move of the served folder itself
+  ALREADY_EXISTS: 409, // move/upload onto a name that is taken (never replaced)
+  NOT_TEXT_FILE: 409, // a text save onto an existing binary file (PDF, Office, ...)
   // client-only codes (do not produce HTTP responses)
   NETWORK_ERROR: 0,
   DEGRADED: 0
