@@ -24,7 +24,7 @@ import { atomicWrite } from '../utils/atomicWrite.js';
 import { withLock } from '../concurrency/pathLock.js';
 import { makeOriginGuard } from './middleware/originGuard.js';
 import { broadcastTreeUpdate } from '../websocket.js';
-import { OFFICE_PREVIEW_MAX_BYTES } from '../config/constants.js';
+import { BINARY_SNIFF_BYTES, OFFICE_PREVIEW_MAX_BYTES } from '../config/constants.js';
 
 // Maps a lowercase extension to the office.js renderer that understands it.
 // Kept next to fileTypes.js's officePreview flag (which decides *whether* to
@@ -43,6 +43,26 @@ const OFFICE_RENDERERS = {
  */
 async function pathExists(fullPath) {
   return fs.access(fullPath).then(() => true).catch(() => false);
+}
+
+/**
+ * Whether an existing file is binary: its type says so (PDF, Office,
+ * images...) or its first bytes hold a NUL (a type the table does not know,
+ * e.g. a database). 0.7.4: a text save used to replace such a file.
+ * @param {string} fullPath - Absolute path of an existing file
+ * @param {string} relativePath - Path as named by the client (for the type)
+ * @returns {Promise<boolean>}
+ */
+async function isBinaryFile(fullPath, relativePath) {
+  if (getFileType(relativePath).binary) return true;
+  const handle = await fs.open(fullPath, 'r');
+  try {
+    const buf = Buffer.alloc(BINARY_SNIFF_BYTES);
+    const { bytesRead } = await handle.read(buf, 0, buf.length, 0);
+    return buf.subarray(0, bytesRead).includes(0);
+  } finally {
+    await handle.close();
+  }
 }
 
 /**
@@ -285,6 +305,13 @@ export function setupFileRoutes(app, options = {}) {
     // failures fall back to the validated fullPath — atomicWrite then
     // surfaces the underlying fs error as before.
     const isNewFile = !(await pathExists(fullPath));
+    try {
+      if (!isNewFile && await isBinaryFile(fullPath, relativePath)) {
+        return sendError(res, mkError('NOT_TEXT_FILE', 'A binary file cannot be overwritten with text'));
+      }
+    } catch (err) {
+      return sendError(res, toReadError(err));
+    }
     let targetPath = fullPath;
     try {
       targetPath = isNewFile

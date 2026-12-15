@@ -5,6 +5,8 @@
  *      answered success and removed the open folder itself.
  * A5 — POST /api/move and /api/upload replaced a file already at the
  *      destination name.
+ * A3 — POST /api/file wrote text over an existing PDF / Office / other
+ *      binary file.
  */
 
 import { describe, it, before, after } from 'node:test';
@@ -130,5 +132,42 @@ describe('A5: a move or upload never replaces an existing file', () => {
     assert.strictEqual((await move('case.md', 'Case.md')).status, 200);
     const names = await fs.readdir(ctx.rootDir);
     assert.ok(names.includes('Case.md'), names.join(','));
+  });
+});
+
+describe('A3: text is never saved over an existing binary file', () => {
+  const PDF = Buffer.from('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\0<<>>\n', 'latin1');
+  const XLSX = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00]);
+  const BLOB = Buffer.from([0x53, 0x51, 0x4c, 0x00, 0x01, 0x02, 0x00, 0xff]);
+  let ctx;
+  before(async () => {
+    ctx = await startTestServer({
+      files: { 'doc.pdf': PDF, 'book.xlsx': XLSX, 'data.db': BLOB, 'a.md': 'old\n', 'NOTES': 'old\n' },
+    });
+  });
+  after(async () => {
+    await ctx.stop();
+  });
+  const save = (p, content) => fetch(`${ctx.baseUrl}/api/file`, {
+    method: 'POST',
+    headers: JSON_SAME_ORIGIN,
+    body: JSON.stringify({ path: p, content }),
+  });
+
+  for (const [name, bytes] of [['doc.pdf', PDF], ['book.xlsx', XLSX], ['data.db', BLOB]]) {
+    it(`saving text to ${name} is refused and its bytes stay`, async () => {
+      const res = await save(name, 'text');
+      assert.ok(res.status >= 400 && res.status < 500, `status ${res.status}`);
+      assert.strictEqual((await res.json()).code, 'NOT_TEXT_FILE');
+      assert.ok((await fs.readFile(path.join(ctx.rootDir, name))).equals(bytes));
+    });
+  }
+
+  it('a .md, an extensionless text file and a new .md are still saved (control)', async () => {
+    for (const name of ['a.md', 'NOTES', 'new.md']) {
+      const res = await save(name, 'new\n');
+      assert.strictEqual(res.status, 200, name);
+      assert.strictEqual(await fs.readFile(path.join(ctx.rootDir, name), 'utf-8'), 'new\n');
+    }
   });
 });

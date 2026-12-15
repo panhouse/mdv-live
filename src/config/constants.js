@@ -197,3 +197,9 @@ export const JOURNAL_PIN_HISTORY_SIZE = 3;
 // wait a caller may ask for while a freshly opened window connects.
 export const SHOW_REPLY_TIMEOUT_MS = 5000;
 export const SHOW_MAX_WAIT_MS = 30000;
+
+/**
+ * 0.7.4: how much of an existing file POST /api/file reads to tell a binary
+ * file (a NUL byte) from text before it lets a text save replace it.
+ */
+export const BINARY_SNIFF_BYTES = 8192;
