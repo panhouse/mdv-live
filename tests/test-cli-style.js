@@ -217,12 +217,9 @@ describe('mdv style / mdv styles new', () => {
     assert.strictEqual(await fs.readFile(statePath(), 'utf-8'), '[1,2]');
   });
 
-  it('(e) never writes a config outside a project under ~/projects, nor through a link into another project', async () => {
+  it('(e) never writes a config in ~/projects itself, nor through a link into another project (0.8.0: a plain folder elsewhere is its own project — tests/test-agent-path.js C6)', async () => {
     const outside = path.join(dir, 'elsewhere');
     await fs.mkdir(outside, { recursive: true });
-    const o = await run([outside, 'report']);
-    assert.strictEqual(o.out.code, 'OUTSIDE_PROJECT');
-    assert.strictEqual(await exists(path.join(outside, 'mdv.config.json')), false);
     const top = await run([path.join(dir, 'projects'), 'report']);
     assert.strictEqual(top.out.code, 'OUTSIDE_PROJECT');
     assert.strictEqual(await exists(path.join(dir, 'projects', 'mdv.config.json')), false);

@@ -204,7 +204,7 @@ export const WebSocketManager = {
                     const tab = state.tabs[state.activeTabIndex];
                     if (!tab || tab.path !== data.path) {
                         reply = { ok: false, code: 'SHOW_TIMEOUT', error: 'the file did not open' };
-                    } else if (data.heading && !(await jumpToHeading(data.heading, data.slide))) {
+                    } else if (data.heading && !(await jumpToHeading(data.heading, data.slide, data.headingIndex))) {
                         reply = { ok: false, code: 'HEADING_NOT_FOUND', error: `heading not on screen: ${data.heading}` };
                     } else {
                         reply = { ok: true };

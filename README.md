@@ -9,17 +9,13 @@
 
 コマンドを覚える必要はありません。mdv を入れて、AI エージェントに「見せて」「PDF にして」と頼むだけです。スタイルを決める・サーバーを立てる・画面に出すのはエージェントがやります。
 
-### 1. 入れる
+### 1. 前提
 
-前提は Node.js 22.12 以上と npm です（`node -v` で確かめる。PDF を作る部品が 22.12 以上を求めます）。
-
-```bash
-npm install -g mdv-live@latest
-```
+Node.js 22.12 以上と npm です（`node -v` で確かめる。PDF を作る部品が 22.12 以上を求めます）。mdv を入れるのは、次の一言を貼った AI がやります。
 
 ### 2. Claude Code に一言貼る（最初の1回だけ）
 
-次の一言を Claude Code に貼ると、mdv のスキル（短い SKILL.md）を自分で作ります（OS を問わず、AI がファイルを書きます）。スキルは使うたびに `mdv --help` から、入っている版の手順書（同梱の [`docs/agent.md`](docs/agent.md)）の場所を引いて読むので、mdv を更新しても手順は入っている版のままです。
+次の一言を Claude Code に貼ると、mdv を入れ、mdv のスキル（短い SKILL.md）を自分で作ります（OS を問わず、AI がファイルを書きます）。スキルは使うたびに `mdv --help` から、入っている版の手順書（同梱の [`docs/agent.md`](docs/agent.md)）の場所を引いて読むので、mdv を更新しても手順は入っている版のままです。
 
 ````text
 mdv（Markdown を見せる・PDF にする道具）を使えるようにして。
@@ -58,7 +54,7 @@ mdv を使う前に毎回 `mdv --help` を打ち、出力の「AI agents: read t
 - 「この契約書を PDF にして」
 - 「このフォルダの議事録は全部、見せる時と PDF の見た目を議事録のスタイルにそろえて」
 
-フォルダごとに見た目をそろえられるのは `~/projects/<案件>` の中だけです（外のフォルダでは `OUTSIDE_PROJECT` になり、エージェントがファイルごとに決めます）。
+フォルダごとに見た目をそろえられます（`~/projects/<案件>` の中、git のリポジトリの中、そのほかのフォルダはそのフォルダ自身。ホームとそれより上には書きません）。
 
 画面に出た後に md を直すと、画面はそのまま追従します。
 
@@ -142,7 +138,7 @@ mdv -v                       # 版
 
 # スタイル（画面と PDF が同じ物を使う）
 mdv styles                                       # 選べるスタイル（入れた直後は default＝標準 だけ）
-mdv styles new proposal --from default --label 提案書   # スタイルを写して作る（その CSS を直して使う）
+mdv styles new proposal --from default --label 提案書   # スタイルを写して作る（default からはサンプルの中身が入る。その CSS を直して使う）
 mdv style 04_提案/提案.md                         # このファイルに今効くスタイルと理由
 mdv style 04_提案/提案.md 提案書                   # このファイルのスタイルを決める
 mdv style 04_提案 提案書                           # このフォルダの md 全部の既定にする
@@ -155,7 +151,7 @@ mdv pdf 04_提案/提案.md                            # 決めたスタイル�
 
 - 全部のサブコマンドに `-h`（使い方）と `--json`（結果を JSON 1行で返す）があります。
 - スタイルの名前：入れた直後に在るのは `default`（呼び名 `標準`）だけです。ほかは `mdv styles new` で作るか、`~/.mdv/styles`（`$MDV_STYLES_DIR`）に CSS を置きます。呼び名（`提案書` など）は同じフォルダの `styles.json` に書きます。
-- `mdv style <md> <名前>`・`mdv show/pdf --style <名前>` は、案件フォルダの `.mdv/state.json` に覚えます（**md は書き換えません**）。`mdv style <フォルダ> <名前>` はそのフォルダの `mdv.config.json` の `css` に書きます（`~/projects/<案件>` の中だけ）。`--unset` で外します。
+- `mdv style <md> <名前>`・`mdv show/pdf --style <名前>` は、案件フォルダの `.mdv/state.json` に覚えます（**md は書き換えません**）。`mdv style <フォルダ> <名前>` はそのフォルダの `mdv.config.json` の `css` に書きます（案件の中だけ。ホームとそれより上・`~/projects` そのものには書きません）。`--unset` で外します。
 - 効く順は md の前文の `css:` → 覚えた物（`mdv style <md> <名前>` か `mdv show/pdf --style <名前>`）→ `mdv.config.json`（md のフォルダから案件のフォルダまで）→ 既定。`--style` を付けても前文の `css:` には勝ちません（JSON の `effective:false`）。案件の `styles/` に CSS が在るのに決めていない時は、`mdv pdf` が止まって候補を返します。
 - 案件＝`~/projects/<案件>`、無ければ git の root、無ければ md のフォルダ。CSS・PDF の設定は案件の中かスタイルの置き場の物だけを使い、リンク越しに別の案件の物は読み書きしません。
 - スタイルの CSS は文書の枠の中にだけ効きます（本文の `<style>`・固定配置も、画面の操作の帯やツリーには届きません）。
@@ -175,7 +171,7 @@ Markdown は CLI（`mdv pdf`）か画面の PDF ボタン（`Cmd+P`）で PDF �
 
 ### `mdv convert`（CSS を毎回指定する変換）
 
-`mdv convert` は覚えたスタイルを使わず、渡した物だけで変換します（`mdv.config.json` はカレントディレクトリの物を読む）。
+PDF にするのは `mdv pdf` に一本化しました（エージェント向けの手順書にも `mdv pdf` だけを載せています）。`mdv convert` は前からの使い方のために残してあり、覚えたスタイルを使わず、渡した物だけで変換します（`mdv.config.json` はカレントディレクトリの物を読む）。
 
 ```bash
 mdv convert report.md                                 # 出力は report.pdf

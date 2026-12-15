@@ -3,10 +3,11 @@
  * and tell me when it is actually on screen" (0.6.18, backs `mdv show`).
  *
  * Body:
- *   { path, heading?, waitMs? }            main window: the ONE most
+ *   { path, heading?, headingIndex?, waitMs? }   main window: the ONE most
  *       recently active viewer window opens the file as a tab and scrolls
  *       to the heading, then answers; waitMs = how long to wait for a
- *       window to connect first (the CLI just opened one)
+ *       window to connect first (the CLI just opened one); headingIndex
+ *       (0.8.0) = which of the headings with that very text (0-based)
  *   { path, popout: { key }, waitMs? }      pop-out window with that key
  *       (lib/blockPopout.js popoutKey): focused if open; waitMs = how long
  *       to wait for a freshly opened one to connect and render its part
@@ -32,7 +33,7 @@ const MAX_KEY_LENGTH = 4000;
 
 export function setupShowRoutes(app) {
   app.post('/api/show', makeOriginGuard(), async (req, res) => {
-    const { path: relativePath, heading, popout, waitMs, slide } = req.body || {};
+    const { path: relativePath, heading, headingIndex, popout, waitMs, slide } = req.body || {};
     if (typeof relativePath !== 'string' || !relativePath || relativePath.length > MAX_RELATIVE_PATH_LENGTH) {
       return sendError(res, mkError('PATH_REQUIRED', 'path is required'));
     }
@@ -59,7 +60,12 @@ export function setupShowRoutes(app) {
     const view = popout ? 'popout' : 'main';
     const reply = popout
       ? await wss.requestPopout(popout.key, { waitMs: wait })
-      : await wss.requestShow(heading ? { path: relativePath, heading, ...(Number.isInteger(slide) && slide >= 0 ? { slide } : {}) } : { path: relativePath }, { waitMs: wait });
+      : await wss.requestShow(heading ? {
+        path: relativePath,
+        heading,
+        ...(Number.isInteger(headingIndex) && headingIndex >= 0 ? { headingIndex } : {}),
+        ...(Number.isInteger(slide) && slide >= 0 ? { slide } : {}),
+      } : { path: relativePath }, { waitMs: wait });
     if (!reply.ok) {
       const code = ['NO_WINDOW', 'SHOW_TIMEOUT', 'HEADING_NOT_FOUND', 'PART_NOT_FOUND'].includes(reply.code) ? reply.code : 'SHOW_TIMEOUT';
       return sendError(res, mkError(code, String(reply.error || reply.reason || code).slice(0, 300)));

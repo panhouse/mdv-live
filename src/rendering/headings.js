@@ -69,8 +69,11 @@ function push(stack, h) {
  * The markdown headings (an HTML <h1> is not one: `--heading` never picks
  * it). Their path counts the HTML headings above them too (0.6.40), as the
  * pop-out page's outline does.
- * @returns {{level: number, text: string, path: [number, string][], slide: number}[]}
+ * @returns {{level: number, text: string, path: [number, string][], slide: number, nth: number, slideNth: number}[]}
  *   slide = how many top-level `---` rules come before it (its Marp slide, 0-based)
+ *   nth / slideNth = 0.8.0: how many headings with the very same text (HTML
+ *   ones included, as the DOM has them) come before it in the file / on its
+ *   slide — the main window finds the n-th one (modules/headingJump.js)
  */
 export function extractHeadings(content) {
   const src = blankFrontMatter(content);
@@ -78,12 +81,17 @@ export function extractHeadings(content) {
   const out = [];
   const stack = [];
   let slide = 0;
+  const seen = new Map();
+  const seenOnSlide = new Map();
+  const count = (map, key) => { const n = map.get(key) || 0; map.set(key, n + 1); return n; };
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
     if (t.type === 'hr' && t.level === 0) slide++;
     for (const h of headingsAt(tokens, i)) {
       push(stack, h);
-      if (!h.html) out.push({ level: h.level, text: h.text, path: stack.map((x) => [...x]), slide });
+      const nth = count(seen, h.text);
+      const slideNth = count(seenOnSlide, `${slide}\u0000${h.text}`);
+      if (!h.html) out.push({ level: h.level, text: h.text, path: stack.map((x) => [...x]), slide, nth, slideNth });
     }
   }
   return out;

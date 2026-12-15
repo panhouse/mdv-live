@@ -23,7 +23,7 @@ import { findPreset, listPresets, looksLikePresetName, presetDirs, styleChoices 
 import { checkSameProject, projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
 import { rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
 import { loadConfig } from './config.js';
-import { UsageError } from './errors.js';
+import { styleUndecided, UsageError } from './errors.js';
 
 // 0.7.5: the PDF service (and the Marp renderer it brings) loads only when a
 // PDF is made, not on every `mdv` command that imports this module.
@@ -111,6 +111,18 @@ export function formatPdfToolError(err) {
   return `Error: PDF conversion failed\n${err.message || err}`;
 }
 
+/** 0.8.0: the reason a PDF failed, for `--json`'s error (it was on stderr only). */
+const PDF_ERROR_MAX = 2000;
+function pdfFailure(report, err) {
+  const text = formatPdfToolError(err).replace(/^Error: /, '').trim();
+  if (report) {
+    report.code = 'PDF_FAILED';
+    report.error = text.length > PDF_ERROR_MAX ? `${text.slice(0, PDF_ERROR_MAX)} … (the rest on stderr)` : text;
+  }
+  console.error(`Error: ${text}`);
+  return 1;
+}
+
 /**
  * Convert Marp presentation to PDF using the shared service.
  *
@@ -119,16 +131,16 @@ export function formatPdfToolError(err) {
  * @param {object} [deps]
  * @param {typeof exportMarpPdf} [deps.exportMarpPdf] - Injectable PDF generation seam.
  * @param {string|null} [deps.styleCss] - 0.7.3: the deck's slide style (CSS text)
+ * @param {object} [deps.report] - 0.8.0: gets code/error on a failure (--json)
  * @returns {Promise<number>} Exit code
  */
-export async function convertMarpToPdf(inputPath, outputPath, { exportMarpPdf: exportMarp = exportMarpPdf, styleCss = null } = {}) {
+export async function convertMarpToPdf(inputPath, outputPath, { exportMarpPdf: exportMarp = exportMarpPdf, styleCss = null, report = null } = {}) {
   try {
     await exportMarp(inputPath, outputPath, { styleCss });
     console.log(`PDF saved: ${outputPath}`);
     return 0;
   } catch (err) {
-    console.error(formatPdfToolError(err));
-    return 1;
+    return pdfFailure(report, err);
   }
 }
 
@@ -140,17 +152,17 @@ export async function convertMarpToPdf(inputPath, outputPath, { exportMarpPdf: e
  * @param {import('../styles/index.js').StyleConfig} styleConfig - Style preset
  * @param {object} [deps]
  * @param {typeof exportMarkdownPdf} [deps.exportMarkdownPdf] - Injectable PDF generation seam.
+ * @param {object} [deps.report] - 0.8.0: gets code/error on a failure (--json)
  * @returns {Promise<number>} Exit code
  */
-export async function convertMarkdownToPdf(inputPath, outputPath, styleConfig, { exportMarkdownPdf: exportMd = exportMarkdownPdf } = {}) {
+export async function convertMarkdownToPdf(inputPath, outputPath, styleConfig, { exportMarkdownPdf: exportMd = exportMarkdownPdf, report = null } = {}) {
   console.log('Converting as document (A4 portrait)...');
   try {
     await exportMd(inputPath, outputPath, { styleConfig });
     console.log(`PDF saved: ${outputPath}`);
     return 0;
   } catch (err) {
-    console.error(formatPdfToolError(err));
-    return 1;
+    return pdfFailure(report, err);
   }
 }
 
@@ -351,7 +363,15 @@ export async function runConvert({ values, positionals = [] }, { auto = false, h
       return styleFailure(values.json, 'OUTSIDE_PROJECT', `pdf-options outside the project (nothing was written): ${values['pdf-options']}`, { input: abs });
     }
     const picked = await pdfStyleFor(abs, values.style || values.css);
-    if (!picked.ok) return styleFailure(values.json, picked.code, picked.error, { input: abs, ...picked.extra });
+    if (!picked.ok) {
+      // 0.8.0: undecided names the next command (the same answer as mdv show)
+      if (picked.code === 'STYLE_UNDECIDED') {
+        const flags = [...(values.output ? ['-o', values.output] : []), ...(values['pdf-options'] ? ['--pdf-options', values['pdf-options']] : [])];
+        const { error, next } = styleUndecided('pdf', abs, flags);
+        return styleFailure(values.json, picked.code, error, { input: abs, ...picked.extra, next });
+      }
+      return styleFailure(values.json, picked.code, picked.error, { input: abs, ...picked.extra });
+    }
     styleArg = picked.css || undefined;
     pdfOptionsPath = values['pdf-options'] || picked.pdfOptions || undefined;
     if (picked.slides) slideCss = picked.css;
@@ -469,7 +489,7 @@ async function runConvertJson(input, output, styleArg, pdfOptionsPath, deps = {}
   if (!result.ok) {
     // 0.6.19: a failure always says what failed
     result.code = result.code || 'PDF_FAILED';
-    result.error = result.error || 'PDF conversion failed (details on stderr)';
+    result.error = result.error || 'PDF conversion failed (details on stderr)'; // a failure that named no reason
   }
   if (report.output) {
     const stat = await fs.stat(report.output).catch(() => null);
@@ -568,7 +588,8 @@ a document wears no slide style. Otherwise styleIgnored says why (not-slide-styl
 --json prints one line on stdout:
   {ok,input,output,style,pdfOptions,styleName,styleReason,effective?,styleIgnored?,bytes,pages,fresh}
   styleReason = option | front-matter | remembered | mdv.config.json | default
-  errors: {ok:false,code,error,styles?}
+  errors: {ok:false,code,error,styles?} (STYLE_UNDECIDED also: styleCandidates, next =
+  the same command with --style <style>)
   fresh:false = this run did not write the PDF (an old file is still there).
 
 Examples:

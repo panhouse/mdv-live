@@ -27,4 +27,27 @@ export class UsageError extends Error {
   }
 }
 
+/** A shell word: quoted with '…' unless it is plain. */
+function shellWord(s) {
+  const str = String(s);
+  return /^[\w@%+=:,./-]+$/.test(str) ? str : `'${str.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * 0.8.0: the answer to an undecided style (`mdv show` and `mdv pdf` alike) —
+ * the code, why, and `next`: the same command with `--style <style>`, which
+ * is remembered for the file (so the command without it works from then on).
+ * @param {string} command - 'show' | 'pdf'
+ * @param {string} file - the .md as given
+ * @param {string[]} [flags] - the other flags of the command, in order
+ * @returns {{code: 'STYLE_UNDECIDED', error: string, next: string}}
+ */
+export function styleUndecided(command, file, flags = []) {
+  return {
+    code: 'STYLE_UNDECIDED',
+    error: 'no style is chosen for this file but the project has styles/ — run next with <style> = one of styleCandidates or a name from styles (it is remembered for the file; see: mdv styles)',
+    next: ['mdv', command, file, ...flags, '--style', '<style>', '--json'].map((w) => (w === '<style>' ? w : shellWord(w))).join(' '),
+  };
+}
+
 export default UsageError;

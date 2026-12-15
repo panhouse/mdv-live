@@ -158,23 +158,20 @@ describe('0.6.37 pre-0.7.0 review', () => {
     assert.strictEqual((await show(md, { popout: true, block: '2', 'url-only': true }, server)).code, 0);
   });
 
-  it('6. docs/agent.md NO_WINDOW: dropping the flags it names gives a URL (not USAGE)', async () => {
+  it('6. docs/agent.md NO_WINDOW: adding the flag it names gives a URL (not USAGE), nothing asked', async () => {
     const doc = await fs.readFile(path.join(REPO, 'docs', 'agent.md'), 'utf-8');
     const row = doc.split('\n').find((l) => l.startsWith('| `NO_WINDOW`'));
-    const drop = new Set([...row.matchAll(/`(--[a-z-]+)`/g)].map((m) => m[1]));
+    // 0.8.0: the row says to add --url-only to the same command
+    const add = [...row.matchAll(/`(--[a-z-]+)`/g)].map((m) => m[1]);
+    assert.deepStrictEqual(add, ['--url-only']);
     const md = path.join(project, 'doc.md');
     await fs.writeFile(md, '# 手順\n\n    one\n');
     const server = { port: 9001, root: project, version: '9.9.9', features: ['show-reply'] };
     for (const argv of [['--heading', '手順', '--popout', '--json'], ['--popout', '--block', '1', '--json'], ['--popout', '--block', '--json'], ['--open', '--json']]) {
-      const kept = [];
-      for (let i = 0; i < argv.length; i++) {
-        if (!drop.has(argv[i])) { kept.push(argv[i]); continue; }
-        if (argv[i] === '--block' && /^\d+$/.test(argv[i + 1] || '')) i++;
-      }
-      const { values } = parseArgs({ args: prepareShowArgv(kept), options: SHOW_OPTIONS, allowPositionals: true });
+      const { values } = parseArgs({ args: prepareShowArgv([...argv, ...add]), options: SHOW_OPTIONS, allowPositionals: true });
       const r = await show(md, values, server);
-      assert.strictEqual(r.code, 0, `${argv.join(' ')} → ${kept.join(' ')}: ${JSON.stringify(r.out)}`);
-      assert.strictEqual(r.out.status, 'ready');
+      assert.strictEqual(r.code, 0, `${argv.join(' ')} + ${add.join(' ')}: ${JSON.stringify(r.out)}`);
+      assert.strictEqual(r.out.status, 'url');
     }
   });
 });

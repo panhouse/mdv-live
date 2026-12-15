@@ -23,7 +23,7 @@
  *
  * Writes: .mdv/state.json via rememberStyle/forgetStyle, mdv.config.json
  * via src/cli/config.js updateConfig (other keys kept, broken file never
- * overwritten), only inside a project folder under ~/projects. The .md is
+ * overwritten), only inside a project folder (folderInProject). The .md is
  * never written.
  */
 
@@ -31,9 +31,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { isMarp } from '../rendering/marpDetect.js';
-import { checkSameProject, projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
+import { checkSameProject, findProject, projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
 import { checkStateFile, forgetStyle, rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
 import { findPreset, pairedPdfOptions, presetDirs, styleChoices } from '../styles/presetDirs.js';
 import { atomicWrite } from '../utils/atomicWrite.js';
@@ -73,7 +74,8 @@ Usage: mdv style <file.md> [--json]                  The style this file gets no
            A Marp deck wears only a slide style, a document no slide style
            (else effective:false, styleIgnored:"not-slide-style" | "slide-style").
   folder   written to <folder>/mdv.config.json "css" (other keys kept): the
-           default for every .md below it. Only inside a project under ~/projects.
+           default for every .md below it, up to the project (~/projects/<x>, else
+           the git root, else that folder). Not home itself or above it.
   --json   one JSON line:
            {ok,file|folder,style,label,css,pdfOptions,styleReason,effective?,styleIgnored?,slides?,note?,styleCandidates?,styles?}
            styleReason = front-matter | remembered | mdv.config.json | default | undecided
@@ -99,7 +101,8 @@ Usage: mdv styles [--json]
   --json  {ok,dirs,styles:[{name,label,aliases,for,slides,css,pdfOptions}]}
   --from  name, label, alias, default (標準) or CSS path in the current project or style folders.
   new     copies <style>'s CSS (and its paired pdf-options) to <name> in the
-          style folder ($MDV_STYLES_DIR, else ~/.mdv/styles), adds the label /
+          style folder ($MDV_STYLES_DIR, else ~/.mdv/styles) — from default:
+          the package's sample CSS (and PDF options) to edit —, adds the label /
           what-for to styles.json there, and answers {ok,name,css,pdfOptions,...}
           — then edit that CSS. An existing name or label is never overwritten
           (STYLE_EXISTS).
@@ -131,21 +134,31 @@ const under = (root, p) => {
 };
 
 /**
- * A folder whose mdv.config.json `mdv style` may write: really (realpath)
- * inside a project folder under ~/projects, named by a path in that same
- * project — not ~/projects itself, not elsewhere, not a link into another
- * project (from a project or from outside).
+ * A folder whose mdv.config.json `mdv style` may write, named by a path in
+ * the same project as its real (realpath) folder — never a link into
+ * another project (from a project or from outside):
+ *   - under ~/projects: inside one project folder (not ~/projects itself);
+ *   - 0.8.0, elsewhere: a folder in a git repository (up to its root), or a
+ *     plain folder itself — an npm user's project is not under ~/projects.
+ *     Never home itself, a folder above it, or the filesystem root.
  */
 export function folderInProject(dir, home = os.homedir()) {
   const projects = path.resolve(home, 'projects').normalize('NFC');
   const realProjects = realpathOr(projects);
-  const real = under(realProjects, realpathOr(dir));
-  if (!real) return false;
+  const realDir = realpathOr(dir);
   // 0.6.40: ~/projects itself may be a link — a path already resolved is
   // named under its target (mdv style resolves the folder first)
   const given = path.resolve(dir).normalize('NFC');
+  const homes = [path.resolve(home).normalize('NFC'), realpathOr(home)];
+  for (const p of [given, realDir]) {
+    if (p === path.parse(p).root || [...homes, projects, realProjects].includes(p) || homes.some((h) => under(p, h))) return false;
+  }
+  const real = under(realProjects, realDir);
   const lexical = under(projects, given) || under(realProjects, given);
-  return !!lexical && lexical.split(path.sep)[0] === real.split(path.sep)[0];
+  if (real || lexical) return !!real && !!lexical && lexical.split(path.sep)[0] === real.split(path.sep)[0];
+  const named = findProject(given, home);
+  const actual = findProject(realDir, home);
+  return !actual.bounded || realpathOr(named.root) === actual.root;
 }
 
 /** Name / label / css / pdfOptions / styleReason of a resolveAutoStyle result. */
@@ -294,7 +307,7 @@ async function styleFolder(dir, style, unset, { homeOpt, autoOpts, find, dirs, h
   if (writing) {
     // the path as given AND its real target must be the same project
     if (!folderInProject(given, home) || !folderInProject(dir, home)) {
-      throw new StyleError('OUTSIDE_PROJECT', `not inside a project folder under ~/projects (nothing was written): ${dir}`);
+      throw new StyleError('OUTSIDE_PROJECT', `not a project folder — a folder under ~/projects/<project>, in a git repository, or another folder than your home and those above it, not reached through a link into another project (nothing was written): ${dir}`);
     }
     let link;
     try { link = fs.lstatSync(configFile).isSymbolicLink(); } catch { link = false; }
@@ -344,6 +357,14 @@ async function styleFolder(dir, style, unset, { homeOpt, autoOpts, find, dirs, h
 }
 
 const PRESET_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+/**
+ * 0.8.0: a copy of the built-in default starts from the package's sample
+ * (a plain look: no logo, no names) instead of an empty file — the agent
+ * edits it instead of first looking for how a style is written.
+ */
+const SAMPLES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'styles');
+const SAMPLE_CSS = { document: 'report.example.css', slides: 'slides.example.css' };
+const SAMPLE_PDF_OPTIONS = 'report.pdf-options.example.json';
 const LOCK_WAIT_MS = 10000;
 const LOCK_STALE_MS = 30000;
 
@@ -446,19 +467,24 @@ export async function createPreset({ name, from, label, forText, slides = false 
   };
   if (Object.hasOwn(readCatalog(), name)) throw new StyleError('STYLE_EXISTS', `${catalogFile} already has ${name} (not overwritten)`);
 
-  const cssText = source.css ? fs.readFileSync(source.css, 'utf-8') : `/* ${name} - based on the built-in default */\n`;
+  // 0.7.3: a style for Marp decks (src/styles/autoStyle.js)
+  const forSlides = slides || source.slides === true;
+  const sample = (file) => fs.readFileSync(path.join(SAMPLES_DIR, file), 'utf-8');
+  const cssText = source.css
+    ? fs.readFileSync(source.css, 'utf-8')
+    : `/* ${name} - a copy of the built-in default: the package's sample ${forSlides ? 'slide ' : ''}style, to edit */\n\n${sample(forSlides ? SAMPLE_CSS.slides : SAMPLE_CSS.document)}`;
   // The copy prints like its source: its own pdf-options, or — when the
   // source had none but this folder would pair another one with the new
-  // name — an empty one (= built-in defaults).
+  // name — an empty one (= built-in defaults). 0.8.0: a document copy of
+  // the built-in default gets the sample's PDF options (a deck's PDF has none).
   let pdfText = null;
   if (source.pdfOptions) pdfText = fs.readFileSync(source.pdfOptions, 'utf-8');
+  else if (!source.css && !forSlides) pdfText = sample(SAMPLE_PDF_OPTIONS);
   else if (pairedPdfOptions(dir, name)) pdfText = '{}\n';
 
   const forLine = forText || `copy of ${source.name}`;
   const entry = { for: forLine };
   if (label) entry.label = label;
-  // 0.7.3: a style for Marp decks (src/styles/autoStyle.js)
-  const forSlides = slides || source.slides === true;
   if (forSlides) entry.slides = true;
   // the whole write under one lock (this process + other processes), so
   // two `styles new` never drop each other's styles.json entry, and a

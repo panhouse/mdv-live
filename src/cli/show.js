@@ -27,6 +27,8 @@
  *      --popout --url-only (0.6.36): no window is opened or asked — only
  *      that window's URL (status "url", shown:false), for an app with one
  *      built-in browser (Codex, ChatGPT) to open in a tab of its own.
+ *      0.8.0: --url-only without --popout gives the main window's URL the
+ *      same way; a --heading path (`B > 概要`) works in every mode.
  *      status "shown" only after the window itself answered; otherwise
  *      exit 1 with a code (NO_WINDOW / SHOW_TIMEOUT / PART_NOT_FOUND ...).
  *
@@ -49,7 +51,7 @@ import { blockAnchor, matchHeading, popoutKey, popoutUrl, sectionAnchor } from '
 import { checkSameProject, projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
 import { checkRememberWritable, rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
 import { presetDirs, styleChoices } from '../styles/presetDirs.js';
-import { UsageError } from './errors.js';
+import { styleUndecided, UsageError } from './errors.js';
 
 export const SHOW_OPTIONS = {
   heading: { type: 'string' },
@@ -82,6 +84,12 @@ function atLeast(version, min) {
 }
 /** A server must announce this in /api/info `features` to be reused. */
 export const SHOW_FEATURE = 'show-reply';
+/**
+ * 0.8.0: and this one when a same-named heading is pointed at — an older
+ * server drops headingIndex and lands on the first of them; it is left
+ * running and a new one is started next to it (as for MIN_SERVER_VERSION).
+ */
+export const HEADING_INDEX_FEATURE = 'heading-index';
 const PROBE_TIMEOUT_MS = 800;
 const START_TIMEOUT_MS = 15000;
 // 0.6.43: how long a show that started a server waits for its watcher's
@@ -94,10 +102,11 @@ export function showShowHelp() {
   console.log(`
 MDV show - Put a file in front of the owner, from a script / AI agent
 
-Usage: mdv show <file> [--heading <text>] [--style <name|file.css>] [--open | --popout [--block [n]] [--url-only]] [--json]
+Usage: mdv show <file> [--heading <text>] [--style <name|file.css>] [--open | --popout [--block [n]]] [--url-only] [--json]
 
   --heading <text>  Heading to go to: exact text, else the one heading that
-                    contains it (several → HEADING_AMBIGUOUS + candidates)
+                    contains it (several → HEADING_AMBIGUOUS + candidates);
+                    a candidate's path form (A > 概要) works in every mode
   --style <x>       Style for this file: a name from \`mdv styles\` (e.g. 提案書),
                     a CSS path, or default. Remembered for the file in the
                     project's .mdv/state.json (the .md is not changed);
@@ -109,19 +118,23 @@ Usage: mdv show <file> [--heading <text>] [--style <name|file.css>] [--open | --
                     if already open); waits until it is shown
   --block [n]       With --popout: the n-th code block (default 1) of the
                     --heading's section, or of the file without --heading
-  --url-only        With --popout: open no window, only return its URL
-                    (status "url"). In an app's built-in browser (Codex,
-                    ChatGPT) open that URL in a new tab next to --open's
+  --url-only        Open no window, ask none: only return the URL (status
+                    "url") — the main window's, or with --popout the
+                    pop-out's. In an app's built-in browser (Codex, ChatGPT)
+                    open that URL in a new tab
   --root <dir>      Folder to serve if a new server has to start
                     (default: the project folder of the file)
   --json            Exactly one JSON line on stdout, errors included:
                     {ok,status,shown,url,file,path,heading,view,style,styleReason,server}
+                    ok:true (exit 0) is the one success sign; status says what happened:
                     status = "ready" (URL only, screen untouched, shown:false) | "shown" (shown:true)
-                             | "url" (--popout --url-only: the pop-out's URL, shown:false)
+                             | "url" (--url-only: the URL to open, shown:false)
                     styleReason = option | remembered | front-matter | mdv.config.json | default | undecided
                     with --style: effective (false = a front matter css: still wins,
                     or styleIgnored: not-slide-style | slide-style)
-                    undecided → styleCandidates + styles [{name,label,for}]
+                    undecided → styleCandidates + styles [{name,label,for}]; with --open /
+                    --popout / --url-only it stops instead (STYLE_UNDECIDED, exit 1) and
+                    says the command to run next (next: the same with --style <style>)
                     errors: {ok:false,code,error,candidates?,styles?}
 
 Without --open / --popout nothing on screen changes (status "ready").
@@ -186,9 +199,9 @@ export async function discoverServers({ startPort = DEFAULT_PORT, span = SHOW_PO
  * cannot answer show requests (older versions) are skipped — a new one is
  * started instead of reporting "shown" for a window that never replied.
  */
-export function pickServer(servers, file) {
+export function pickServer(servers, file, need = []) {
   return servers
-    .filter((s) => (s.features || []).includes(SHOW_FEATURE) && atLeast(s.version, MIN_SERVER_VERSION) && isInside(s.root, file))
+    .filter((s) => [SHOW_FEATURE, ...need].every((f) => (s.features || []).includes(f)) && atLeast(s.version, MIN_SERVER_VERSION) && isInside(s.root, file))
     .sort((a, b) => b.root.length - a.root.length)[0] || null;
 }
 
@@ -261,11 +274,30 @@ async function startServer(root, servers, deps = {}) {
   throw new Error(`server did not come up on port ${port} within ${START_TIMEOUT_MS / 1000}s`);
 }
 
-/** Main-window URL in the present view. */
-export function buildUrl(port, relPath, heading) {
+/**
+ * Main-window URL in the present view. 0.8.0: headingIndex = which of the
+ * headings with that very text (0-based), only when the text is not unique.
+ */
+export function buildUrl(port, relPath, heading, headingIndex) {
   const params = new URLSearchParams({ path: relPath, view: 'present' });
   if (heading) params.set('heading', heading);
+  if (heading && Number.isInteger(headingIndex)) params.set('headingIndex', String(headingIndex));
   return `http://localhost:${port}/?${params.toString()}`;
+}
+
+/**
+ * 0.8.0: which of the headings with `heading`'s very text it is — in the
+ * file (`doc`, for the URL) and on its Marp slide (`slide`, for the window,
+ * which looks on that slide only) — each only when that text is not unique
+ * there (a unique one keeps the old request: text, then "contains").
+ */
+function sameTextIndex(content, heading) {
+  // an HTML heading with the same text above it counts too (nth > 0)
+  const all = extractHeadings(content);
+  const doc = heading.nth > 0 || all.filter((h) => h.text === heading.text).length > 1 ? heading.nth : undefined;
+  if (!isMarp(content)) return { doc, slide: doc };
+  const onSlide = heading.slideNth > 0 || all.filter((h) => h.text === heading.text && h.slide === heading.slide).length > 1;
+  return { doc, slide: onSlide ? heading.slideNth : undefined };
 }
 
 /**
@@ -368,6 +400,18 @@ async function showOnScreen(server, request, openUrl, deps) {
   return { opened };
 }
 
+/** The flags of this `mdv show` (but --style / --json), to say the next command. */
+function showFlags(values) {
+  const flags = [];
+  if (values.heading) flags.push('--heading', values.heading);
+  if (values.root) flags.push('--root', values.root);
+  if (values.open) flags.push('--open');
+  if (values.popout) flags.push('--popout');
+  if (values.block !== undefined) flags.push(...(values.block === '' ? ['--block'] : ['--block', values.block]));
+  if (values['url-only']) flags.push('--url-only');
+  return flags;
+}
+
 /**
  * @param {{values: Record<string, unknown>, positionals: string[]}} parsed
  * @param {object} [deps] - injectable seams for tests
@@ -382,9 +426,6 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
   }
   if (values.popout && !values.heading && values.block === undefined) {
     throw new UsageError('Error: --popout needs --heading <text> (the section) or --block [n] (a code block)', { showHelp: showShowHelp });
-  }
-  if (values['url-only'] && !values.popout) {
-    throw new UsageError('Error: --url-only is for --popout (the URL of the section / block window)', { showHelp: showShowHelp });
   }
   if (values.block !== undefined && !values.popout) {
     throw new UsageError('Error: --block is for --popout (a code block in its own window)', { showHelp: showShowHelp });
@@ -416,13 +457,12 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
     if (values.popout && values.block === undefined && isMarp(content)) {
       throw new ShowError('USAGE', 'a Marp deck\'s section cannot be popped out (no slide style, one slide only); show it with --heading <text> --open');
     }
-    // 0.6.31: the main window (and the URL) find a heading by its text —
-    // a path candidate (`B > 概要`) whose text is not unique would land on
-    // the first one. Only the pop-out (anchored by the path) takes it.
-    if (heading && !values.popout && extractHeadings(content).filter((h) => h.text === heading.text).length > 1) {
-      throw new ShowError('HEADING_AMBIGUOUS', `several headings are "${heading.text}" — the main window cannot tell them apart; use --popout with the path (e.g. "${heading.path.map((x) => x[1]).join(' > ')}")`,
-        { candidates: extractHeadings(content).filter((h) => h.text === heading.text).map((h) => h.path.map((x) => x[1]).join(' > ')) });
-    }
+    // 0.8.0: the main window (and the URL) find a heading by its text; when
+    // the text is not unique (a path candidate `B > 概要`), they are told
+    // which one — the n-th with that text (src/rendering/headings.js nth).
+    // It used to be HEADING_AMBIGUOUS again: the candidate given back by
+    // HEADING_AMBIGUOUS worked with --popout only.
+    const mainIndex = heading ? sameTextIndex(content, heading) : {};
     const block = values.block !== undefined ? resolveBlock(content, heading, values.block) : null;
     // 0.6.37: the pop-out finds a block by its section's heading path — under
     // a heading path the file has twice, no URL can point at it (the window
@@ -447,7 +487,11 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
     }
 
     const servers = await (deps.discoverServers || discoverServers)();
-    let server = pickServer(servers, file);
+    // what will carry the index: the window request (--open: the slide's
+    // index on a Marp deck) or the URL (the file's); never the pop-out
+    const sendsWindow = values.open && !values['url-only'];
+    const needIndex = !values.popout && (sendsWindow ? mainIndex.slide : mainIndex.doc) !== undefined;
+    let server = pickServer(servers, file, needIndex ? [HEADING_INDEX_FEATURE] : []);
     let warning = null;
     if (server) {
       // 0.6.31: a reused server started with another MDV_STYLES_DIR shows
@@ -494,6 +538,13 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
     else style = resolveAutoStyle(docPath, content, autoOpts);
     // 0.6.31: the same code as `mdv pdf` / `mdv style` (a broken state.json is STATE_INVALID)
     if (style.error) throw new ShowError(style.code || 'STYLE_NOT_FOUND', style.error);
+    // 0.8.0: nothing goes on screen (or out as a URL to open) in the
+    // built-in look while the project has styles/ to pick from — the same
+    // stop as `mdv pdf`, with the same command and --style as the next step
+    if (style.source === 'undecided' && (values.open || values.popout || values['url-only'])) {
+      const { code, error, next } = styleUndecided('show', path.resolve(positionals[0]), showFlags(values));
+      throw new ShowError(code, error, { file, styleReason: 'undecided', styleCandidates: style.candidates || [], styles: (deps.styleChoices || styleChoices)(), next });
+    }
 
     const relPath = path.relative(server.root, docPath).split(path.sep).join('/');
     let watchReason = null;
@@ -501,7 +552,7 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
       watchReady = false;
       watchReason = 'depth';
     }
-    const url = buildUrl(server.port, relPath, heading && heading.text);
+    const url = buildUrl(server.port, relPath, heading && heading.text, mainIndex.doc);
     const result = {
       ok: true,
       status: 'ready',
@@ -541,11 +592,16 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
       }
       // 0.6.31: the n asked for (block.index is its place in its own section)
       if (block) result.block = { index: values.block === '' ? 1 : Number(values.block), firstLine: block.firstLine };
+    } else if (values['url-only']) {
+      // 0.8.0: the main window's URL, for the caller to open (as --popout --url-only)
+      Object.assign(result, { status: 'url', view: 'main' });
     } else if (values.open) {
       // 0.6.20: the slide too — on a Marp deck the screen looks for the
       // heading on that slide only (an HTML <h1> with the same text on
       // another slide is not a markdown heading, the CLI never picked it).
-      const request = heading ? { path: relPath, heading: heading.text, slide: heading.slide } : { path: relPath };
+      const request = heading
+        ? { path: relPath, heading: heading.text, ...(mainIndex.slide !== undefined ? { headingIndex: mainIndex.slide } : {}), slide: heading.slide }
+        : { path: relPath };
       const { opened } = await showOnScreen(server, request, url, deps);
       Object.assign(result, { status: 'shown', shown: true, view: 'main', window: opened ? 'opened' : 'existing' });
     }

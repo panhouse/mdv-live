@@ -62,7 +62,8 @@ function setupApiRoutes(app, options) {
       version: VERSION,
       // 0.6.18: what this server can do — `mdv show` only reuses a server
       // that answers show requests window-by-window ('show-reply').
-      features: ['show-reply', 'doc-style'],
+      // 0.8.0 'heading-index': the main window finds the n-th of same-named headings
+      features: ['show-reply', 'doc-style', 'heading-index'],
       // 0.6.31: where this server finds named styles — `mdv show` warns
       // when it reuses a server that looks elsewhere than the CLI does
       styleDirs: presetDirs(),

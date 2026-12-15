@@ -78,8 +78,9 @@ function isDir(p) {
 /**
  * The project of `mdDir` and whether it is a real one (0.6.31): a folder
  * under ~/projects or a git root = `bounded`; otherwise just the folder.
+ * 0.8.0: exported for `mdv style <folder>` (src/cli/style.js folderInProject).
  */
-function findProject(mdDir, home) {
+export function findProject(mdDir, home = os.homedir()) {
   const start = path.resolve(mdDir);
   const projects = path.join(path.resolve(home), 'projects');
   // 0.6.40: ~/projects may itself be a link (another volume) — a path
