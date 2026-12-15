@@ -13,6 +13,7 @@ import assert from 'node:assert';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { deflateSync } from 'node:zlib';
 
 import { convertToPdf, countPdfPages, runConvert, runConvertJson } from '../src/cli/convert.js';
 import { commands, parseCommandArgs, UsageError } from '../src/cli/registry.js';
@@ -175,5 +176,16 @@ describe('--json result', () => {
     assert.strictEqual(await countPdfPages(p), 2);
     await fs.writeFile(p, 'compressed');
     assert.strictEqual(await countPdfPages(p), null);
+  });
+
+  it('countPdfPages also counts pages inside compressed object streams (marp-cli PDFs)', async () => {
+    const p = path.join(dir, 'objstm.pdf');
+    const packed = deflateSync(Buffer.from('<</Type /Pages /Count 3>> <</Type /Page>> <</Type /Page>> <</Type /Page>>', 'latin1'));
+    await fs.writeFile(p, Buffer.concat([
+      Buffer.from('%PDF-1.7\n5 0 obj\n<</Type /ObjStm /N 4 /Filter /FlateDecode>>\nstream\n', 'latin1'),
+      packed,
+      Buffer.from('\nendstream\nendobj\n', 'latin1'),
+    ]));
+    assert.strictEqual(await countPdfPages(p), 3);
   });
 });

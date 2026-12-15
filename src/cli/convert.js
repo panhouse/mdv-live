@@ -15,6 +15,7 @@
 import { realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { constants as zlibConstants, inflateSync } from 'node:zlib';
 
 import { isMarp } from '../rendering/markdown.js';
 import { exportMarkdownPdf, exportMarpPdf } from '../services/pdf.js';
@@ -478,14 +479,32 @@ async function runConvertJson(input, output, styleArg, pdfOptionsPath, deps = {}
 }
 
 /**
- * Page count by counting `/Type /Page` objects (not `/Pages`). Works for
- * the PDFs Chrome/Puppeteer and marp-cli write; returns null if none are
- * found (e.g. a PDF using compressed object streams) rather than guessing.
+ * Page count by counting `/Type /Page` objects (not `/Pages`), both in plain
+ * objects and inside compressed object streams (`/Type /ObjStm`, which
+ * marp-cli's PDFs use). Returns null if none are found rather than guessing.
  */
 export async function countPdfPages(pdfPath) {
   const buf = await fs.readFile(pdfPath).catch(() => null);
   if (!buf) return null;
-  const n = (buf.toString('latin1').match(/\/Type\s*\/Page(?![a-zA-Z])/g) || []).length;
+  const PAGE = /\/Type\s*\/Page(?![a-zA-Z])/g;
+  const text = buf.toString('latin1');
+  let n = (text.match(PAGE) || []).length;
+  const objStm = /\/Type\s*\/ObjStm/g;
+  let m;
+  while ((m = objStm.exec(text))) {
+    const kw = text.indexOf('stream', m.index);
+    if (kw < 0) break;
+    let start = kw + 'stream'.length;
+    if (text[start] === '\r') start++;
+    if (text[start] === '\n') start++;
+    const end = text.indexOf('endstream', start);
+    if (end < 0) break;
+    try {
+      const body = inflateSync(buf.subarray(start, end), { finishFlush: zlibConstants.Z_SYNC_FLUSH });
+      n += (body.toString('latin1').match(PAGE) || []).length;
+    } catch { /* not a Flate stream we can read: skip it, never guess */ }
+    objStm.lastIndex = end;
+  }
   return n > 0 ? n : null;
 }
 
