@@ -17,6 +17,25 @@ import { execSync } from 'node:child_process';
  */
 
 /**
+ * Whether the server listening on `port` answers GET /api/info the way an
+ * mdv server does (its folder and its server id — src/server.js).
+ *
+ * @param {string} port
+ * @param {(command: string, options: object) => string} exec
+ * @returns {boolean}
+ */
+function answersAsMdv(port, exec) {
+  if (!/^\d+$/.test(port)) return false;
+  try {
+    const body = exec(`curl -s --max-time 2 http://localhost:${port}/api/info 2>/dev/null || true`, { encoding: 'utf-8' });
+    const info = JSON.parse(body);
+    return !!info && typeof info.rootPath === 'string' && typeof info.serverId === 'string';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * List currently running `mdv` server processes by shelling out to
  * `lsof`/`ps`.
  *
@@ -36,18 +55,19 @@ export function getMdvProcesses(exec = execSync) {
 
       const pid = parts[1];
 
-      // Check if this is an MDV process
+      // Extract port
+      const portInfo = parts[8] || '';
+      let port = '';
+      if (portInfo.includes(':')) {
+        port = portInfo.split(':').pop().split('->')[0];
+      }
+
+      // 0.7.4: an mdv server is what answers as one on its own port — the
+      // letters "mdv" in a command line (a folder named mdv-tools) are not.
+      if (!answersAsMdv(port, exec)) continue;
+
       try {
         const cmdResult = exec(`ps -p ${pid} -o command= 2>/dev/null || true`, { encoding: 'utf-8' }).trim();
-        if (!cmdResult.toLowerCase().includes('mdv')) continue;
-
-        // Extract port
-        const portInfo = parts[8] || '';
-        let port = '';
-        if (portInfo.includes(':')) {
-          port = portInfo.split(':').pop().split('->')[0];
-        }
-
         const displayCmd = cmdResult.length > 60 ? cmdResult.slice(0, 60) + '...' : cmdResult;
         processes.push({ pid, port, command: displayCmd });
       } catch {

@@ -19,6 +19,14 @@ function lsofLine(pid, port) {
   return `node      ${pid} okamotohirono   23u  IPv4 0x1234567890abcdef      0t0  TCP *:${port} (LISTEN)`;
 }
 
+/** What a real mdv server answers on GET /api/info (only the fields judged). */
+const MDV_INFO = JSON.stringify({ rootPath: '/Users/u/projects/a', version: '0.7.4', serverId: 'abc123' });
+
+/** Fake ps / info-query answer for a listening mdv server. */
+function mdvAnswer(command) {
+  return command.includes('/api/info') ? MDV_INFO : 'node /opt/homebrew/bin/mdv';
+}
+
 function withCapturedConsole(fn) {
   const originalLog = console.log;
   const lines = [];
@@ -42,6 +50,7 @@ describe('cli/serverRegistry: getMdvProcesses', () => {
       if (command.startsWith('lsof')) return lsofOutput;
       if (command.includes('ps -p 1111')) return 'node /opt/homebrew/bin/mdv --no-browser';
       if (command.includes('ps -p 2222')) return 'node some-other-unrelated-process';
+      if (command.includes('/api/info')) return command.includes(':8642/') ? MDV_INFO : '';
       throw new Error(`unexpected exec call: ${command}`);
     }
 
@@ -82,7 +91,7 @@ describe('cli/serverRegistry: listServers', () => {
   it('lists running servers and returns 0', () => {
     function fakeExec(command) {
       if (command.startsWith('lsof')) return lsofLine(4242, 8642);
-      return 'node /opt/homebrew/bin/mdv';
+      return mdvAnswer(command);
     }
     let printed;
     withCapturedConsole((lines) => {
@@ -102,7 +111,7 @@ describe('cli/serverRegistry: killServers', () => {
       if (command.startsWith('lsof')) {
         return pids.map((pid, i) => lsofLine(pid, 8642 + i)).join('\n');
       }
-      return 'node /opt/homebrew/bin/mdv';
+      return mdvAnswer(command);
     };
   }
 
@@ -190,7 +199,7 @@ describe('cli/serverRegistry: killServers', () => {
       if (command.startsWith('lsof')) {
         return [lsofLine(111, 8642), lsofLine(222, 8643)].join('\n');
       }
-      return 'node /opt/homebrew/bin/mdv';
+      return mdvAnswer(command);
     }
     const killedPids = [];
     const code = killServers(null, true, {
@@ -206,7 +215,7 @@ describe('cli/serverRegistry: killServers', () => {
       if (command.startsWith('lsof')) {
         return [lsofLine(111, 8642), lsofLine(222, 8643)].join('\n');
       }
-      return 'node /opt/homebrew/bin/mdv';
+      return mdvAnswer(command);
     }
     const code = killServers(null, true, {
       exec: fakeExec,
@@ -215,5 +224,49 @@ describe('cli/serverRegistry: killServers', () => {
       },
     });
     assert.strictEqual(code, 1);
+  });
+});
+
+// 0.7.4 (A6): which processes `mdv -l` / `mdv -k` treat as mdv servers is
+// decided by the process's own GET /api/info answer, not by the letters
+// "mdv" somewhere in its command line — a different node server started
+// from a folder named mdv-tools was listed and stopped by `mdv -k -a`.
+describe('cli/serverRegistry: a node whose command line contains mdv is not stopped unless it answers as mdv', () => {
+  function fakeExec(command) {
+    if (command.startsWith('lsof')) return [lsofLine(1111, 3000), lsofLine(2222, 8642)].join('\n');
+    if (command.includes('ps -p 1111')) return 'node /Users/u/mdv-tools/api-server.js';
+    if (command.includes('ps -p 2222')) return 'node /opt/homebrew/bin/mdv --no-browser';
+    if (command.includes('/api/info')) {
+      if (command.includes(':8642/')) return MDV_INFO;
+      if (command.includes(':3000/')) return '{"status":"ok"}';
+    }
+    throw new Error(`unexpected exec call: ${command}`);
+  }
+
+  it('-k -a stops only the real mdv server', () => {
+    const killed = [];
+    withCapturedConsole(() => {
+      killServers(null, true, { exec: fakeExec, kill: (pid) => killed.push(String(pid)) });
+    });
+    assert.deepStrictEqual(killed, ['2222']);
+  });
+
+  it('-k <the other node> is refused without calling kill()', () => {
+    let called = false;
+    withCapturedConsole(() => {
+      const code = killServers('1111', false, { exec: fakeExec, kill: () => { called = true; } });
+      assert.strictEqual(code, 1);
+    });
+    assert.strictEqual(called, false);
+  });
+
+  it('-l does not list the other node', () => {
+    let printed;
+    withCapturedConsole((lines) => {
+      listServers(fakeExec);
+      printed = lines.join('\n');
+    });
+    assert.match(printed, /2222/);
+    assert.doesNotMatch(printed, /1111/);
   });
 });
