@@ -254,6 +254,7 @@ import { readEditableText, isNotesEditable } from '/static/lib/notesEditor.js';
 import { ERROR_CODES } from '/static/lib/errorCodes.js';
 import { TYPES } from '/static/lib/presenterChannel.js';
 import { createSaveRouter } from '/static/lib/presenterSaveRouting.js';
+import { safeFragment } from '/static/lib/safeHtml.js';
 (function () {
   const channel = (window.MDVPresenterChannel && window.MDVPresenterChannel.create()) || null;
   if (!channel) {
@@ -329,7 +330,7 @@ import { createSaveRouter } from '/static/lib/presenterSaveRouting.js';
   }
 
   function fillStage(stage, html) {
-    stage.innerHTML = html;
+    stage.replaceChildren(safeFragment(html));
   }
 
   function showSlideAt(stage, index) {

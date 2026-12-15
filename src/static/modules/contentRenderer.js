@@ -20,6 +20,7 @@
 import { state } from './state.js';
 import { elements } from './dom.js';
 import { scopeInlineStyles } from '../lib/scopeCss.js';
+import { safeFragment } from '../lib/safeHtml.js';
 import { escapeHtml, getFileIcon } from './utils.js';
 import { getCurrentSlide, setCurrentSlide, getKeyHandler, setKeyHandler, setGoToSlide } from './marpState.js';
 import { PresentView } from './presentView.js';
@@ -39,7 +40,7 @@ export const ContentRenderer = {
             // Scope before connecting: even a transient <style> can fetch @import.
             const container = document.createElement('div');
             container.className = containerClass;
-            container.innerHTML = htmlContent;
+            container.append(safeFragment(htmlContent));
             if (fileType === 'markdown') scopeInlineStyles(container);
             elements.content.replaceChildren(container);
 
@@ -81,11 +82,12 @@ export const ContentRenderer = {
             // .marp-notes-area and the active one is shown via JS.
             elements.content.innerHTML = `
                 <div class="marp-split" id="marpSplit">
-                    <div class="marp-slide-area" id="marpSlideArea">${htmlContent}</div>
+                    <div class="marp-slide-area" id="marpSlideArea"></div>
                     <div class="marp-split-handle" id="marpSplitHandle" title="ドラッグでスライド/ノートの比率を変更（ダブルクリックでリセット）"></div>
                     <div class="marp-notes-area" id="marpNotesArea"></div>
                 </div>
             `;
+            document.getElementById('marpSlideArea').append(safeFragment(htmlContent));
 
             const marpit = elements.content.querySelector('.marpit');
             const notesArea = document.getElementById('marpNotesArea');
@@ -428,7 +430,7 @@ export const ContentRenderer = {
             elements.content.innerHTML = `
                 <div class="html-preview">
                     <iframe src="${htmlUrl}" title="${safeName}"
-                        sandbox="allow-scripts allow-same-origin allow-forms allow-modals">
+                        sandbox="allow-scripts allow-forms allow-modals">
                     </iframe>
                 </div>
             `;

@@ -161,6 +161,13 @@ async function tryBuildOfficePreviewResponse(fullPath, name, icon, downloadUrl, 
  *   (the contract createMdvServer maintains — see src/server.js).
  * @returns {void}
  */
+/** MIME types a browser runs script in when shown (see /raw/*). */
+const SCRIPTABLE_TYPES = new Set([
+  'text/html', 'application/xhtml+xml', 'image/svg+xml', 'application/xml', 'text/xml'
+]);
+// Same allowances the HTML preview iframe had, minus allow-same-origin.
+const RAW_SANDBOX_CSP = 'sandbox allow-scripts allow-forms allow-modals';
+
 export function setupFileRoutes(app, options = {}) {
   const { rootDir } = app.locals;
   const originGuard = makeOriginGuard(options);
@@ -182,6 +189,14 @@ export function setupFileRoutes(app, options = {}) {
 
       const mimeType = mime.lookup(fullPath) || 'application/octet-stream';
       res.setHeader('Content-Type', mimeType);
+      // 0.7.4: a page that can run script (an .html/.svg in the folder)
+      // gets its own opaque origin, wherever it is shown — the HTML preview
+      // iframe, an <iframe>/<object> in a .md, or opened directly. Its
+      // fetches then carry `Origin: null`, which the write routes' Origin
+      // guard rejects; same-origin it could delete/overwrite any file.
+      if (SCRIPTABLE_TYPES.has(mimeType)) {
+        res.setHeader('Content-Security-Policy', RAW_SANDBOX_CSP);
+      }
       res.sendFile(fullPath);
     } catch (err) {
       if (err.code === 'ENOENT') {

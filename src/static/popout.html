@@ -58,6 +58,7 @@
         // this window instead of opening another.
         import { parsePopoutQuery, popoutKey, popoutUrl, resolveAnchor } from '/static/lib/blockPopout.js';
         import { scopeCss, scopeInlineStyles } from '/static/lib/scopeCss.js';
+        import { stripActiveContent } from '/static/lib/safeHtml.js';
         import { fitCodeBlocks } from '/static/lib/codeFit.js';
         import { keepPlace } from '/static/lib/scrollAnchor.js';
         import { HLJS_THEMES, MERMAID_THEMES } from '/static/modules/constants.js';
@@ -138,6 +139,7 @@
                 return;
             }
             const doc = parser.parseFromString(`<div>${html}</div>`, 'text/html');
+            stripActiveContent(doc);
             scopeInlineStyles(doc);
             const found = resolveAnchor(doc.body.firstElementChild, anchor, lastText);
             partStatus = found.status === 'ok' ? { status: 'ok', reason: null } : { status: 'missing', reason: found.reason };
