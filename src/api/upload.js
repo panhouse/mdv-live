@@ -8,7 +8,7 @@ import path from 'path';
 
 import { UPLOAD_FILE_SIZE_LIMIT } from '../config/constants.js';
 import { ERROR_STATUS, mkError, sendError } from '../utils/errors.js';
-import { validatePathReal } from '../utils/path.js';
+import { isTaken, validatePathReal } from '../utils/path.js';
 import { makeOriginGuard } from './middleware/originGuard.js';
 
 /**
@@ -45,6 +45,12 @@ export function setupUploadRoutes(app) {
 
       try {
         await fs.mkdir(fullPath, { recursive: true });
+        // multer's disk storage opens the target with 'w' — an existing
+        // file of the same name would be replaced. Refuse it; multer then
+        // removes the files of this request it already wrote.
+        if (await isTaken(path.join(fullPath, sanitizeFilename(file.originalname)))) {
+          return cb(mkError('ALREADY_EXISTS', 'A file with that name already exists'));
+        }
         cb(null, fullPath);
       } catch (err) {
         cb(err);

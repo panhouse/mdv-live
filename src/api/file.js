@@ -17,7 +17,7 @@ import mime from 'mime-types';
 import { getFileType } from '../utils/fileTypes.js';
 import { renderFile } from '../rendering/index.js';
 import { renderXlsxPreview, renderPptxPreview, renderDocxPreview } from '../rendering/office.js';
-import { resolveWithinRoot, isRootPath } from '../utils/path.js';
+import { resolveWithinRoot, isRootPath, isTaken } from '../utils/path.js';
 import { escapeHtml } from '../utils/html.js';
 import { mkError, sendError, ERROR_STATUS } from '../utils/errors.js';
 import { atomicWrite } from '../utils/atomicWrite.js';
@@ -409,6 +409,10 @@ export function setupFileRoutes(app, options = {}) {
     // would otherwise need special-casing.
     await withLock(sourceResult.fullPath, async () => {
       try {
+        // fs.rename replaces an existing destination without a word.
+        if (await isTaken(destResult.fullPath, sourceResult.fullPath)) {
+          return sendError(res, mkError('ALREADY_EXISTS', 'A file or folder with that name already exists'));
+        }
         await fs.rename(sourceResult.fullPath, destResult.fullPath);
         notifyTreeUpdate(app);
         res.json({ success: true });

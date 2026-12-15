@@ -53,6 +53,7 @@ export const ERROR_STATUS = Object.freeze({
   SERVER_CHANGED: 409,
   // 0.7.4: the write routes refuse what silently destroys data
   ROOT_FORBIDDEN: 403, // delete/move of the served folder itself
+  ALREADY_EXISTS: 409, // move/upload onto a name that is taken (never replaced)
   // client-only codes (do not produce HTTP responses)
   NETWORK_ERROR: 0,
   DEGRADED: 0

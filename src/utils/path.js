@@ -113,3 +113,30 @@ export async function resolveWithinRoot(relativePath, rootDir) {
 export function isRootPath(fullPath, rootDir) {
   return path.resolve(fullPath) === path.resolve(rootDir);
 }
+
+/**
+ * True when something already exists at `fullPath` (a file, folder or
+ * link) — 0.7.4: move and upload used to replace it silently, so they
+ * refuse a taken name (ALREADY_EXISTS). When `samePath` names the same
+ * entry (a rename that only changes letter case on a case-insensitive
+ * disk), the name counts as free.
+ * @param {string} fullPath - Absolute destination path
+ * @param {string} [samePath] - Absolute path of the entry being moved
+ * @returns {Promise<boolean>}
+ */
+export async function isTaken(fullPath, samePath) {
+  let dest;
+  try {
+    dest = await fs.lstat(fullPath);
+  } catch (err) {
+    if (err.code === 'ENOENT') return false;
+    throw err;
+  }
+  if (!samePath) return true;
+  try {
+    const src = await fs.lstat(samePath);
+    return !(src.dev === dest.dev && src.ino === dest.ino);
+  } catch {
+    return true;
+  }
+}
