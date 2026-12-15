@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 データを黙って消す・壊す動きを止める直し。画面の機能は今のまま。
 
-- 表示する md・Marp・HTML の中のスクリプトが、ビューアーの書き込みの口（削除・保存・移動）を打てないようにした。前は md の `<img onerror>` や `javascript:` のリンク、プレビューした HTML の `<script>` が、同じ origin のままファイルを消せた。md と Marp の HTML は、画面に入れる前に `<script>`・`<base>`・`on…` 属性・`srcdoc`・フォームの送り先・`javascript:` の URL を落とす（本体・別ウィンドウ・発表者ビュー）。HTML・SVG・XML のファイルは `/raw/` から別の origin（CSP の sandbox）で配る。プレビューの HTML の中のスクリプトは今までどおり動くが、同じフォルダの他のファイルを `fetch` で読む事はできなくなった。HTML プレビューの印刷は、別のタブで開いて印刷する形にした。
+- 表示する md・Marp・HTML の中のスクリプトが、ビューアーの書き込みの口（削除・保存・移動）を打てないようにした。前は md の `<img onerror>` や `javascript:` のリンク、プレビューした HTML の `<script>` が、同じ origin のままファイルを消せた。md と Marp の HTML は、画面に入れる前に `<script>`・`<base>`・`on…` 属性・フォームの送り先と、URL を取る属性（`href`・`src` 等）のうち `javascript:` で始まる物を落とす（本体・別ウィンドウ・発表者ビュー）。`javascript:` の字を含むだけの文（入力欄の値など）は残す。iframe の `srcdoc` は残し、その iframe をスクリプトの動かない sandbox に入れる。HTML・SVG・XML のファイルは `/raw/` から別の origin（CSP の sandbox）で配る。プレビューの HTML の中のスクリプトは今までどおり動くが、同じフォルダの他のファイルを `fetch` で読む事はできなくなった。HTML プレビューの印刷は、別のタブで開いて印刷する形にした。
 - 開いているフォルダそのもの（`.`）の削除・移動を断る（`ROOT_FORBIDDEN`）。前はフォルダごと消えた。
 - 既に在る名前への移動・アップロードを断る（`ALREADY_EXISTS`）。前は元のファイルが黙って置き換わった。大文字小文字だけの名前の変更は通る。
 - 既に在るバイナリのファイル（PDF・Office・画像、中身に NUL を含む物）への文字の保存を断る（`NOT_TEXT_FILE`）。md やテキストの保存と新しいファイルの作成は今までどおり。

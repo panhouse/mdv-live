@@ -28,7 +28,9 @@ test.beforeAll(async () => {
     'v-html.md': 'victim\n',
     'v-raw.md': 'victim\n',
     'v-link.md': 'victim\n',
+    'v-srcdoc.md': 'victim\n',
     'doc.md': `# Doc\n\n<img src="nope.png" onerror="${del('v-md.md')}">\n\n<a id="jl" href="javascript:${del('v-link.md')}">link</a>\n\n本文です。\n`,
+    'keep.md': `# Keep\n\n<input id="jsv" value="JavaScript: 入門">\n\n<iframe id="sd" srcdoc="<p id='inner'>見本の中身</p>"></iframe>\n\n<iframe id="sdx" srcdoc="<script>${del('v-srcdoc.md').replace(/'/g, '&quot;')}</script>"></iframe>\n\n本文です。\n`,
     'deck.md': `---\nmarp: true\n---\n\n# Slide\n\n<img src="nope.png" onerror="${del('v-marp.md')}">\n`,
     'pop.md': `# Pop\n\n## 節\n\n<img src="nope.png" onerror="${del('v-popout.md')}">\n\nポップの本文\n`,
     'pdeck.md': `---\nmarp: true\n---\n\n# Presenter\n\n<img src="nope.png" onerror="${del('v-presenter.md')}">\n`,
@@ -107,4 +109,16 @@ test('a .html opened directly under /raw/ cannot delete a file', async ({ page }
   await expect(page.locator('#t')).toHaveText('top');
   await settle(page);
   expect(await exists('v-raw.md')).toBe(true);
+});
+
+// Astra's review of the above: only active content goes — a value that
+// merely starts with the word JavaScript stays, and an iframe's srcdoc
+// stays as a sample, shown in a sandbox where its script cannot run.
+test('text that mentions javascript: and an iframe srcdoc sample stay; the srcdoc cannot delete a file', async ({ page }) => {
+  await page.goto(`${server.baseURL}/?path=keep.md`);
+  await expect(page.locator('#content')).toContainText('本文です。');
+  await expect(page.locator('#content #jsv')).toHaveValue('JavaScript: 入門');
+  await expect(page.frameLocator('#content #sd').locator('#inner')).toHaveText('見本の中身');
+  await settle(page);
+  expect(await exists('v-srcdoc.md')).toBe(true);
 });
