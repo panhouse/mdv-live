@@ -254,6 +254,9 @@ export const TabManager = {
         }
         this.render();
         this.renderActive();
+        // 0.7.4: watch the file now shown — the focus re-read that used to
+        // do it skips image/PDF/video tabs, which then kept the closed file.
+        WebSocketManager.watchFile(state.tabs[state.activeTabIndex].path);
         FileTreeManager.updateHighlight();
         updateUrlPath(state.tabs[state.activeTabIndex].path);
     },
