@@ -1,8 +1,8 @@
 /**
  * `mdv convert` subcommand: markdown/Marp -> PDF orchestration.
  *
- * - Marp routing uses the canonical `isMarp()` (src/rendering/markdown.js,
- *   re-exported from src/rendering/marpitAdapter.js) instead of a
+ * - Marp routing uses the canonical `isMarp()` (src/rendering/marpDetect.js,
+ *   no marp-core; re-exported by markdown.js / marpitAdapter.js) instead of a
  *   re-implemented regex (P1 SSOT fix — the old bin/mdv.js copy was
  *   byte-identical to the canonical one, just duplicated).
  * - Never calls process.exit(); returns exit codes (or throws UsageError
@@ -17,14 +17,19 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { constants as zlibConstants, inflateSync } from 'node:zlib';
 
-import { isMarp } from '../rendering/markdown.js';
-import { exportMarkdownPdf, exportMarpPdf } from '../services/pdf.js';
+import { isMarp } from '../rendering/marpDetect.js';
 import { PRESETS, resolvePdfOptions, resolveStyle } from '../styles/index.js';
 import { findPreset, listPresets, looksLikePresetName, presetDirs, styleChoices } from '../styles/presetDirs.js';
 import { checkSameProject, projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
 import { rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
 import { loadConfig } from './config.js';
 import { UsageError } from './errors.js';
+
+// 0.7.5: the PDF service (and the Marp renderer it brings) loads only when a
+// PDF is made, not on every `mdv` command that imports this module.
+const loadPdfService = () => import('../services/pdf.js');
+const exportMarpPdf = async (...args) => (await loadPdfService()).exportMarpPdf(...args);
+const exportMarkdownPdf = async (...args) => (await loadPdfService()).exportMarkdownPdf(...args);
 
 export const CONVERT_OPTIONS = {
   input: { type: 'string', short: 'i' },

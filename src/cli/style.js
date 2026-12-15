@@ -32,7 +32,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { isMarp } from '../rendering/markdown.js';
+import { isMarp } from '../rendering/marpDetect.js';
 import { checkSameProject, projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
 import { checkStateFile, forgetStyle, rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
 import { findPreset, pairedPdfOptions, presetDirs, styleChoices } from '../styles/presetDirs.js';

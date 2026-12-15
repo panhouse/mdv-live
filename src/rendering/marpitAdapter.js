@@ -117,12 +117,8 @@ export function countLines(source) {
   return endsWithNewline ? newlines : newlines + 1;
 }
 
-/**
- * Marp 互換 marker (`marp: true` を frontmatter に含むか)。
- */
-export function isMarp(content) {
-  return /^---\s*\n[\s\S]*?marp:\s*true[\s\S]*?\n---/.test(content);
-}
+// isMarp lives in marpDetect.js (no marp-core); re-exported for existing callers.
+export { isMarp } from './marpDetect.js';
 
 /**
  * 0.7.3: the deck with a slide style (styles.json `"slides": true`) added

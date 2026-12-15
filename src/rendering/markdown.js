@@ -98,7 +98,7 @@ const MERMAID_PATTERN = /```mermaid\s*\n([\s\S]*?)\n```/g;
 
 // Re-export the SSOT version of isMarp so callers don't import a separate
 // (and previously slightly different) regex from this module.
-import { isMarp } from './marpitAdapter.js';
+import { isMarp } from './marpDetect.js';
 export { isMarp };
 
 // ---------------------------------------------------------------------------
