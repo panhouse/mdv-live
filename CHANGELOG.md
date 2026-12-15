@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.3] - 2026-12-15
+
+- Marp のスライド（前文 `marp: true`）にも、選んだスタイルが効くようにした。スタイルの台帳 `styles.json` で `"slides": true` を付けたスタイル（スライド用）だけが Marp に効き、画面と PDF（`mdv pdf`・画面の PDF ボタン）の両方で、スライド自身のテーマの後ろに足される（前は Marp にはどのスタイルも当たらず、手順書どおりの AI は素の Marp の見た目しか出せなかった）。
+- スライド用でないスタイル（文書のスタイル）を決めた Marp は今までどおり Marp のテーマのままで、`mdv style/show/pdf --json` に `effective:false`・`styleIgnored:"not-slide-style"` が返る。スライド用のスタイルを決めた普通の md は標準の見た目のままで、`styleIgnored:"slide-style"` が返る。スタイルを決めていない Marp は前と同じ（CSS も marp-cli に渡す物も同一）。
+- Marp にも `mdv pdf --style` で決めたスタイルを覚えるようにした（前は Marp だけ覚えなかった）。
+- `mdv styles new <名前> --from <元> --slides` でスライド用のスタイルを作れる（スライド用のスタイルから写すと、`--slides` が無くてもスライド用）。`mdv styles --json` の各項目に `slides` を足した。サンプル `src/styles/slides.example.css` を足した。
+- 開いている Marp のスタイルを替える・CSS を直すと、画面がその場で追従する。
+- `docs/agent.md`・README を新しい動きに合わせた。
+
 ## [0.7.2] - 2026-12-15
 
 - `mdv -k <PID>` は、`mdv -l` に出る MDV サーバーの PID だけを止めるようにした。それ以外の番号は止めず、理由を出して終了コード 1 で返す（前は相手を確かめずにどのプロセスでも止めていた）。

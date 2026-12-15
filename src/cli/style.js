@@ -52,6 +52,7 @@ export const STYLES_OPTIONS = {
   from: { type: 'string' },
   label: { type: 'string' },
   for: { type: 'string' },
+  slides: { type: 'boolean', default: false },
   json: { type: 'boolean', default: false },
   help: { type: 'boolean', short: 'h', default: false },
 };
@@ -69,10 +70,12 @@ Usage: mdv style <file.md> [--json]                  The style this file gets no
   file     remembered in the project's .mdv/state.json (same as mdv show --style);
            the .md is not changed. A css: in the file's front matter still wins
            (then effective:false, styleReason:"front-matter").
+           A Marp deck wears only a slide style, a document no slide style
+           (else effective:false, styleIgnored:"not-slide-style" | "slide-style").
   folder   written to <folder>/mdv.config.json "css" (other keys kept): the
            default for every .md below it. Only inside a project under ~/projects.
   --json   one JSON line:
-           {ok,file|folder,style,label,css,pdfOptions,styleReason,effective?,note?,styleCandidates?,styles?}
+           {ok,file|folder,style,label,css,pdfOptions,styleReason,effective?,styleIgnored?,slides?,note?,styleCandidates?,styles?}
            styleReason = front-matter | remembered | mdv.config.json | default | undecided
            errors: {ok:false,code,error,styles?}
            codes: NOT_FOUND NOT_MARKDOWN STYLE_NOT_FOUND STYLES_UNREADABLE STATE_INVALID CONFIG_INVALID CATALOG_INVALID OUTSIDE_PROJECT
@@ -91,15 +94,17 @@ export function showStylesHelp() {
 MDV styles - The styles \`mdv show/pdf/style\` accept, and making a new one
 
 Usage: mdv styles [--json]
-       mdv styles new <name> --from <style> [--label <word>] [--for <what for>] [--json]
+       mdv styles new <name> --from <style> [--label <word>] [--for <what for>] [--slides] [--json]
 
-  --json  {ok,dirs,styles:[{name,label,aliases,for,css,pdfOptions}]}
+  --json  {ok,dirs,styles:[{name,label,aliases,for,slides,css,pdfOptions}]}
   --from  name, label, alias, default (標準) or CSS path in the current project or style folders.
   new     copies <style>'s CSS (and its paired pdf-options) to <name> in the
           style folder ($MDV_STYLES_DIR, else ~/.mdv/styles), adds the label /
           what-for to styles.json there, and answers {ok,name,css,pdfOptions,...}
           — then edit that CSS. An existing name or label is never overwritten
           (STYLE_EXISTS).
+  --slides  the new style is for Marp decks ("slides": true in styles.json;
+          a copy of a slide style is one too). Only decks wear it.
 
 Examples:
   mdv styles --json
@@ -155,6 +160,12 @@ function describe(picked, find) {
   }
   return { style: name, label, css: picked.css || null, pdfOptions: picked.pdfOptions || null, styleReason: picked.source };
 }
+
+/** Why a style does not apply (styleIgnored, 0.7.3). */
+const IGNORED_NOTE = {
+  'not-slide-style': 'a Marp deck: only a slide style (styles.json "slides": true) applies to it; with this style the screen and the PDF use the deck\'s own Marp theme',
+  'slide-style': 'a slide style: it applies only to Marp decks (marp: true); this document gets the built-in look',
+};
 
 /** What a .md placed directly in `dir` would get. */
 function probeFolder(dir, opts) {
@@ -252,18 +263,20 @@ async function styleFile(file, style, unset, { homeOpt, autoOpts, find, dirs }) 
   }
   failIf(picked);
   const result = { ok: true, file, ...described };
-  const marp = isMarp(content);
-  if (marp) result.marp = true;
+  if (isMarp(content)) result.marp = true;
+  if (picked.slides) result.slides = true;
   if (chosen) {
     result.remembered = chosen.name;
-    result.effective = picked.source === 'remembered' && !marp;
-    if (!marp && picked.source === 'front-matter') {
+    result.effective = picked.source === 'remembered' && !picked.ignored;
+    if (picked.source === 'front-matter') {
       result.note = 'remembered, but the css: in this file\'s front matter wins on screen and in the PDF; remove that line to use the remembered style';
     }
   }
-  if (marp) {
+  // 0.7.3: a style of the other kind does not apply (src/styles/autoStyle.js)
+  if (picked.ignored) {
     result.effective = false;
-    result.note = 'a Marp deck: the screen and the PDF use the deck\'s own theme, not this style';
+    result.styleIgnored = picked.ignored;
+    result.note = IGNORED_NOTE[picked.ignored];
   }
   if (removed !== null) result.unset = removed;
   if (picked.candidates) {
@@ -315,6 +328,11 @@ async function styleFolder(dir, style, unset, { homeOpt, autoOpts, find, dirs, h
       result.note = `mdv.config.json also sets pdfOptions (${config.pdfOptions}); it is kept and wins over the style's own pdf-options`;
     }
     result.scope = 'every .md below this folder, unless the file has its own style (front matter css: or remembered) or a nearer mdv.config.json';
+    // 0.7.3: the probe is a document; say what the decks below get
+    if (picked.ignored === 'slide-style') {
+      result.slides = true;
+      result.note = 'a slide style: the Marp decks below wear it; the other .md files get the built-in look';
+    }
   }
   if (changed !== null) result.changed = changed;
   if (unset) result.unset = changed;
@@ -372,9 +390,9 @@ async function writeNew(file, text) {
 
 /**
  * `mdv styles new <name> --from <style>`: copy a preset to edit.
- * @returns {Promise<{ok: true, name: string, css: string, pdfOptions: string|null, label: string|null, for: string, from: string, dir: string}>}
+ * @returns {Promise<{ok: true, name: string, css: string, pdfOptions: string|null, label: string|null, for: string, slides: boolean, from: string, dir: string}>}
  */
-export async function createPreset({ name, from, label, forText }, { env = process.env, home = os.homedir(), lockWaitMs = LOCK_WAIT_MS } = {}) {
+export async function createPreset({ name, from, label, forText, slides = false }, { env = process.env, home = os.homedir(), lockWaitMs = LOCK_WAIT_MS } = {}) {
   if (!PRESET_NAME.test(name) || name === 'default') {
     throw new StyleError('BAD_NAME', `a style name is letters, digits, - and _ (and not "default"): ${name}`);
   }
@@ -439,6 +457,9 @@ export async function createPreset({ name, from, label, forText }, { env = proce
   const forLine = forText || `copy of ${source.name}`;
   const entry = { for: forLine };
   if (label) entry.label = label;
+  // 0.7.3: a style for Marp decks (src/styles/autoStyle.js)
+  const forSlides = slides || source.slides === true;
+  if (forSlides) entry.slides = true;
   // the whole write under one lock (this process + other processes), so
   // two `styles new` never drop each other's styles.json entry, and a
   // lock we cannot get writes nothing
@@ -464,6 +485,7 @@ export async function createPreset({ name, from, label, forText }, { env = proce
     pdfOptions: made ? made.pdfOptions : pairedPdfOptions(dir, name),
     label: label || null,
     for: forLine,
+    slides: forSlides,
     from: source.name,
     dir,
   };
@@ -476,8 +498,8 @@ export async function runStyles({ values, positionals = [] }, deps = {}) {
     return 0;
   }
   if (positionals.length === 0) {
-    if (values.from !== undefined || values.label !== undefined || values.for !== undefined) {
-      throw new UsageError('Error: --from/--label/--for are for: mdv styles new <name> --from <style>', { showHelp: showStylesHelp });
+    if (values.from !== undefined || values.label !== undefined || values.for !== undefined || values.slides) {
+      throw new UsageError('Error: --from/--label/--for/--slides are for: mdv styles new <name> --from <style>', { showHelp: showStylesHelp });
     }
     return runListStyles(values.json);
   }
@@ -489,7 +511,7 @@ export async function runStyles({ values, positionals = [] }, deps = {}) {
   const env = deps.env || process.env;
   const home = deps.home || os.homedir();
   try {
-    const made = await createPreset({ name: positionals[1], from: values.from, label: values.label, forText: values.for }, { env, home, ...(deps.lockWaitMs ? { lockWaitMs: deps.lockWaitMs } : {}) });
+    const made = await createPreset({ name: positionals[1], from: values.from, label: values.label, forText: values.for, slides: values.slides }, { env, home, ...(deps.lockWaitMs ? { lockWaitMs: deps.lockWaitMs } : {}) });
     if (values.json) write(JSON.stringify(made) + '\n');
     else write(`CREATED ${made.name} css=${made.css}${made.pdfOptions ? ` pdfOptions=${made.pdfOptions}` : ''}\n`);
     return 0;

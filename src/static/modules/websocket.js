@@ -219,7 +219,10 @@ export const WebSocketManager = {
                 // document is not redrawn, so the scroll position stays.
                 const tab = state.tabs[state.activeTabIndex];
                 if (tab && tab.path === data.path) {
-                    state.docStyleReady = PdfStyleManager.syncDocStyle(tab);
+                    // 0.7.3: a Marp deck's slide style is part of its
+                    // rendered CSS (src/rendering/index.js) — re-read it
+                    if (tab.isMarp) await this._refreshCurrentTab();
+                    else state.docStyleReady = PdfStyleManager.syncDocStyle(tab);
                 }
             } else if (data.type === 'files_changed') {
                 // Broadcast to every client (no watch/active-tab gate,

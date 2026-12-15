@@ -110,8 +110,9 @@ export function readCatalog(dir) {
     const bad = !info || typeof info !== 'object' || Array.isArray(info)
       || (info.label !== undefined && typeof info.label !== 'string')
       || (info.for !== undefined && typeof info.for !== 'string')
-      || (info.aliases !== undefined && !(Array.isArray(info.aliases) && info.aliases.every((a) => typeof a === 'string')));
-    if (bad) throw new CatalogError(file, `"${name}" is not {label?: string, aliases?: string[], for?: string}`);
+      || (info.aliases !== undefined && !(Array.isArray(info.aliases) && info.aliases.every((a) => typeof a === 'string')))
+      || (info.slides !== undefined && typeof info.slides !== 'boolean');
+    if (bad) throw new CatalogError(file, `"${name}" is not {label?: string, aliases?: string[], for?: string, slides?: boolean}`);
   }
   return parsed;
 }
@@ -120,6 +121,7 @@ export function readCatalog(dir) {
  * Optional catalog `styles.json` in a preset folder (0.6.18): the words an
  * agent (or the owner) uses for a style, and what it is for.
  *   { "report": { "label": "提案書", "aliases": ["報告", "レポート"], "for": "提案書・レポート（A4）" } }
+ * 0.7.3: `"slides": true` marks a style for Marp decks (see entry()).
  * For listing (`mdv styles`, the styles to choose from): a missing or
  * broken file → no labels (the first CSS comment line is used as the
  * description). Looking a label up goes through readCatalog (checked).
@@ -150,6 +152,9 @@ function entry(dir, name, catalog) {
     label: typeof info.label === 'string' ? info.label : null,
     aliases: Array.isArray(info.aliases) ? info.aliases.filter((a) => typeof a === 'string') : [],
     for: typeof info.for === 'string' ? info.for : cssDescription(css),
+    // 0.7.3: a style for Marp decks (`"slides": true` in styles.json). Only
+    // a deck wears it, and a deck wears no other (src/styles/autoStyle.js).
+    slides: info.slides === true,
     css,
     pdfOptions: pairedPdfOptions(dir, name),
     dir,
@@ -161,7 +166,7 @@ function entry(dir, name, catalog) {
  * (「提案書」→ report). 0.6.31: a label may hold "/" (「提案/報告」) — only
  * the file-name lookup needs a plain name. A catalog that has to be read
  * for a label and is broken throws CatalogError (CATALOG_INVALID).
- * @returns {{name: string, label: string|null, aliases: string[], for: string, css: string, pdfOptions: string|null, dir: string}|null}
+ * @returns {{name: string, label: string|null, aliases: string[], for: string, slides: boolean, css: string, pdfOptions: string|null, dir: string}|null}
  */
 export function findPreset(name, dirs = presetDirs()) {
   if (looksLikePresetName(name)) {
@@ -203,11 +208,11 @@ export function listPresets(dirs = presetDirs()) {
  * The styles an agent can pick, for error / undecided JSON (0.6.19): the
  * built-in default first, then every preset — name, the word people use
  * (label) and what it is for. Same set `mdv styles --json` lists.
- * @returns {{name: string, label: string|null, for: string}[]}
+ * @returns {{name: string, label: string|null, for: string, slides: boolean}[]}
  */
 export function styleChoices(dirs = presetDirs()) {
   return [
-    { name: 'default', label: DEFAULT_LABEL, for: 'built-in (A4, 20mm margins)' },
-    ...listPresets(dirs).map((p) => ({ name: p.name, label: p.label, for: p.for })),
+    { name: 'default', label: DEFAULT_LABEL, for: 'built-in (A4, 20mm margins)', slides: false },
+    ...listPresets(dirs).map((p) => ({ name: p.name, label: p.label, for: p.for, slides: p.slides })),
   ];
 }

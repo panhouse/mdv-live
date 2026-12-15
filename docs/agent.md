@@ -19,7 +19,8 @@ mdv（npm の `mdv-live`）は、エージェントが書いた Markdown を、�
 2. `mdv style <md> <名前> --json` で決める。成功の印は `ok:true` **かつ** `effective:true`。
    - `<名前>`：`mdv styles --json` の `styles` の `name`・`label`（例 `提案書`）・`aliases` のどれか、既定は `default`（`標準`）。`undecided` の時は、返った `styleCandidates`（案件の `styles/` の CSS のパス。その案件向けに調整した物）を1つ、そのまま渡してもよい。
    - 合うスタイルが無い時（入れた直後は `default`＝`標準` だけ）は、`mdv styles new <名前> --from default --label <呼び名> --json` で作り、返った `css` のファイルを頼まれた見た目に Edit してから、その名前で決める。`default` から写した CSS は空なので、書き方は同じパッケージのサンプル `src/styles/report.example.css`（この手順書のフォルダから `../src/styles/report.example.css`。PDF の余白などは隣の `report.pdf-options.example.json`）を読んで倣う。
-   - `effective:false` で `styleReason:"front-matter"`＝md の前文の `css:` が勝っている。md を直さないと替わらない＝人に「md の前文の `css:` の1行を消す」と伝え、了承を得てから Edit で消して 1 からやり直す。`marp:true`＝Marp のスライドで、スライド自身のテーマが使われる（スタイルは決めなくてよい）。
+   - `effective:false` で `styleReason:"front-matter"`＝md の前文の `css:` が勝っている。md を直さないと替わらない＝人に「md の前文の `css:` の1行を消す」と伝え、了承を得てから Edit で消して 1 からやり直す。
+   - Marp のスライド（`marp:true`）には**スライド用のスタイル**（`mdv styles --json` で `slides:true` の物）だけが効く。決めると、画面と PDF でスライド自身のテーマの後ろに足される。スライド用でないスタイル（`提案書` など文書のスタイル）を決めると `effective:false`・`styleIgnored:"not-slide-style"` が返り、スライドは Marp のテーマのまま＝スライド用のスタイルを選び直す。合う物が無ければ `mdv styles new <名前> --from default --slides --label <呼び名> --json` で作り、返った `css` を `../src/styles/slides.example.css` に倣って Edit する（`section` が1枚のスライド。セレクタは Marp がスライドの中に閉じ込める）。逆に、普通の md にスライド用のスタイルを決めると `styleIgnored:"slide-style"` で、標準の見た目のまま。
 3. `mdv show <md> --open --json` で見せる。成功の印は `shown:true` で、`styleReason` が `undecided` でない事。**`shown:true` を見てから「出しました」と言う。**
    - `server` は `{port, root, version, started}`。`started:true`＝この `mdv show` がサーバーを立てた（その時だけ `pid` も付く）、`false`＝動いていた物を使った。
    - サーバーを新しく立てた時だけ `watchReady` が付く。`true`＝ファイルの見張りの準備ができてから返った（この後の md の直しは画面に届く）。`false`＝大きなフォルダで 10 秒以内に準備が終わらなかった＝その間の md の直しは画面に届かない事がある＝直す前に `http://localhost:<server.port>/api/info` の `watching` が `true` になるのを待つ。`false` に `watchReason:"depth"` が付いた時は、その md が見張りの深さ（`mdv.config.json` の `depth`・既定 3）より下にあり、待っても直しは画面に届かない＝人に伝える（md を浅い所に置くか `depth` を上げてサーバーを立て直す。どちらも人の了承を得てから）。
@@ -36,6 +37,7 @@ PDF は 1・2 の後に `mdv pdf <md> [-o <out.pdf>] --json`（成功の印 `ok:
 | 案件の既定を決める | `mdv style <フォルダ> <名前> --json` | `ok:true`・`effective:true` |
 | 決めたスタイルを外す | `mdv style <md かフォルダ> --unset --json` | `ok:true` |
 | スタイルを写して直す | `mdv styles new <新しい名前> --from <元> [--label <呼び名>] [--for <何向け>] --json` | `ok:true`（返った `css` を Edit で直し、2 で当てる） |
+| Marp のスライド用のスタイルを作る | 上に `--slides` を足す（スライド用のスタイルから写すと、`--slides` が無くてもスライド用） | `ok:true`・`slides:true` |
 
 JSON に `warning` が在れば、使い回したサーバーが別のスタイルの置き場（`MDV_STYLES_DIR`）を見ている＝画面と `mdv pdf` の CSS が違いうる。人にそのまま伝える。
 
@@ -52,7 +54,7 @@ JSON に `warning` が在れば、使い回したサーバーが別のスタイ�
 - スタイルの決める順は 前文の `css:` → 覚えた物（`mdv style <md> <名前>` か `mdv show/pdf --style <名前>` で、案件の `.mdv/state.json` に覚える。md は書き換えない）→ `mdv.config.json`（md のフォルダから案件のフォルダまで）→ 既定。`styleReason` はどこから読んだか（`front-matter`／`remembered`／`mdv.config.json`／`default`／`undecided`。`mdv show/pdf --style` を付けた時だけ `option`）。
 - 案件＝`~/projects/<案件>`、無ければ git の root、無ければ md のフォルダ。CSS も PDF の設定（`pdfOptions`・前文の `pdf-options:`）も案件の中かスタイルの置き場の物しか使わない。`mdv style <フォルダ>` は `~/projects/<案件>` の中だけ（外のフォルダはファイルごとに `mdv style <md> <名前>` で決める）、`mdv style <md>` もリンクで別の案件を指すフォルダ越しには書かない（どちらも `OUTSIDE_PROJECT`）。
 - 新しいスタイルの名前は先頭が半角英数字、続きは半角英数字・`-`・`_`（日本語・`default` は不可。日本語の呼び名は `--label`）。元のスタイルの CSS は直接直さない（それを使う全部の文書が変わる）。
-- 本文に `<style>` を書かず、`mdv styles new` で作った CSS を直す。
+- 本文に `<style>` を書かず、`mdv styles new` で作った CSS を直す（Marp のスライドも同じ＝`--slides` で作ったスライド用のスタイルを直す）。スライド用のスタイルの CSS の中の相対の `url()` は、スタイルの置き場から読まれない（PDF では md のフォルダから読まれ、画面では読まれない）＝CSS で使う画像は `data:` の URI にして CSS に埋める。
 - `effective:false` で `styleReason:"front-matter"` なら、前文の `css:` が優先されている。
 - 画面と PDF で `rem`・`:has()`・入れ子の効き方が違うことがある。両方で確かめる。
 - PDF は出たら `pages` を見て、ページを自分で読んで確かめる（空いたページ・切れた表・入らない画像は JSON では分からない）。人の画面に PDF を開くのは頼まれた時だけ。`mdv pdf` の JSON では、スタイルの名前は `styleName`、`style` は CSS のパス。画像は md と同じフォルダかその下に置き、相対パスで書く。
@@ -69,7 +71,7 @@ JSON に `warning` が在れば、使い回したサーバーが別のスタイ�
 | `STYLE_UNDECIDED` | pdf | `undecided`。見せる順の 2 で決めてから打ち直す |
 | `STYLES_UNREADABLE` | show・pdf・style | 案件の `styles/` が読めない（権限）。人に伝え、決めるなら `mdv style <md> <名前>` |
 | `STATE_INVALID`／`CONFIG_INVALID` | show・pdf・style | `.mdv/state.json`／`mdv.config.json` が壊れている（mdv は上書きしない）。壊れた所を人に伝え、直してよいと言われたら直す（消さない） |
-| `CATALOG_INVALID` | show・pdf・style・styles new | スタイルの置き場の `styles.json` が `{"名前":{"label":"…","aliases":["…"],"for":"…"}}` の形でない。壊れた所を人に伝え、直してよいと言われたら直す（消さない） |
+| `CATALOG_INVALID` | show・pdf・style・styles new | スタイルの置き場の `styles.json` が `{"名前":{"label":"…","aliases":["…"],"for":"…","slides":true}}` の形でない（`slides` は真偽値だけ）。壊れた所を人に伝え、直してよいと言われたら直す（消さない） |
 | `OUTSIDE_PROJECT` | style・show・pdf | 書き先が案件の中でない・リンクで別の案件を指す。何も書いていない |
 | `BAD_NAME`／`STYLE_EXISTS` | styles new | 名前の先頭が半角英数字でない・続きに半角英数字・`-`・`_` 以外が在る・`default`／その名前か呼び名が既に在る（上書きしない）。別の名前で |
 | `OUTPUT_INVALID` | pdf | `-o` が `.pdf` でない・入力の md と同じ。何も書いていない |

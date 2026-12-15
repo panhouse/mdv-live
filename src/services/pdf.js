@@ -19,6 +19,7 @@ import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import { resolvePdfOptions } from '../styles/index.js';
 import { pdfInput } from '../rendering/frontMatter.js';
+import { deckWithStyle } from '../rendering/marpitAdapter.js';
 
 const require = createRequire(import.meta.url);
 
@@ -199,17 +200,35 @@ export async function exportMarkdownPdf(inputPath, outputPath, options = {}) {
 /**
  * Export a Marp slide deck with marp-cli.
  *
+ * 0.7.3: with a slide style (`styleCss`), marp-cli reads a hidden copy of
+ * the deck in the same folder (relative images keep working, as in
+ * exportMarkdownPdf) with the style added the same way the screen adds it
+ * (rendering/marpitAdapter.js deckWithStyle); the copy is always removed.
+ * Without one, marp-cli reads the deck itself, exactly as before.
+ *
  * @param {string} inputPath - Source Marp markdown file (absolute).
  * @param {string} outputPath - Destination PDF file (absolute).
+ * @param {{styleCss?: string|null}} [options]
  * @returns {Promise<void>}
  */
-export async function exportMarpPdf(inputPath, outputPath) {
+export async function exportMarpPdf(inputPath, outputPath, { styleCss = null } = {}) {
   const marpBin = resolvePkgBin('@marp-team/marp-cli', 'marp');
-  await runPdfTool(marpBin, [
-    inputPath,
+  const run = (source) => runPdfTool(marpBin, [
+    source,
     '-o', outputPath,
     '--html',
     '--allow-local-files',
     '--no-stdin',
   ]);
+  if (!styleCss) {
+    await run(inputPath);
+    return;
+  }
+  const tempSourcePath = path.join(path.dirname(inputPath), `.mdv-pdf-tmp.${process.pid}-${randomUUID()}${path.extname(inputPath)}`);
+  try {
+    await fs.writeFile(tempSourcePath, deckWithStyle(await fs.readFile(inputPath, 'utf-8'), styleCss));
+    await run(tempSourcePath);
+  } finally {
+    await fs.unlink(tempSourcePath).catch(() => {});
+  }
 }

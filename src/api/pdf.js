@@ -6,7 +6,7 @@ import { mkError, sendError } from '../utils/errors.js';
 import { makeOriginGuard } from './middleware/originGuard.js';
 import { validatePathReal } from '../utils/path.js';
 import { exportMarpPdf, exportMarkdownPdf } from '../services/pdf.js';
-import { resolveAutoStyle } from '../styles/autoStyle.js';
+import { resolveAutoStyle, slideCssFor } from '../styles/autoStyle.js';
 
 /**
  * Resolve an optional user-selected file path under the server root.
@@ -31,7 +31,7 @@ async function resolveOptionalUserFile(relativePath, rootDir) {
 /**
  * Setup PDF export routes.
  *
- * - Marp files → `marp-cli` (slide PDF, landscape, themed)
+ * - Marp files → `marp-cli` (slide PDF, landscape, themed; 0.7.3: + the deck's slide style)
  * - Plain Markdown → `md-to-pdf` (document PDF, optional CSS / PDF options)
  *
  * 実装は `src/services/pdf.js` に集約。CLI (`bin/mdv.js convert`) も同じ
@@ -83,7 +83,8 @@ export function setupPdfRoutes(app) {
 
       const content = await fs.readFile(fullPath, 'utf-8');
       if (isMarp(content)) {
-        await exportMarpPdf(fullPath, outputPath);
+        // 0.7.3: the slide style the deck wears on screen (rendering/index.js)
+        await exportMarpPdf(fullPath, outputPath, { styleCss: slideCssFor(fullPath, content, { serverRoot: app.locals.rootDir }) });
       } else if (auto === true) {
         // 0.6.18: the screen's print button —
         // the CSS the file asks for, same rule as `mdv pdf` and the screen
