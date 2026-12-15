@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.2] - 2026-12-15
+
+別ウィンドウ（`mdv show --open` と「別ウィンドウで開く」で出る、文書だけの画面）の右下に、Review（校閲モード）の切り替えと「✓ 確認」を出すようにした。
+
+- 見た目と場所はスライドの右下の帯と同じ。× で隠し、N でまた出す。スライドの文書では、スライドの帯の中に2つのボタンが入る（帯は1つ）。
+- 別ウィンドウの Review は毎回オフで始まり、そのウィンドウの中だけで切り替わる。普通のウィンドウで Review をオンにしたままでも持ち込まず、別ウィンドウで切り替えても普通のウィンドウの設定は変えない。オンにした時だけ、変わった所の印と削除した行が出る。オフの間は差分を取りに行かない（0.7.5 と同じ）。
+- 「✓ 確認」は普通のウィンドウと同じで、最新の内容を確認済みにする。確かめる変更が無い時は押せない。
+- 普通のウィンドウは変わらない。
+
 ## [0.8.1] - 2026-12-15
 
 別ウィンドウ（`mdv show --open` と、ツールバーの「別ウィンドウで開く」で出る、文書だけの画面）で、操作できない「Select a file」の画面が出なくなった。

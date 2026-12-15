@@ -8,8 +8,10 @@
  *  - the file list is never fetched (not just hidden — no other file or
  *    customer name reaches this page at all), and the sidebar cannot be
  *    unfolded; ⌘K search, links to other files and unread badges are off;
- *  - Review marks (struck-through deleted lines) and Marp speaker notes
- *    are never drawn;
+ *  - Marp speaker notes are never drawn; Review marks (struck-through
+ *    deleted lines) only after Review is turned on in this window — it
+ *    starts OFF every time and ignores the ordinary window's setting
+ *    (0.8.2, the bar at the bottom right: presentReviewBar.js);
  *  - one document at a time (tabs.js keeps a single tab), no tab bar, no
  *    edit / style / review / upload / shutdown buttons, no "Connected";
  *  - a wide code block (a logic tree) is never cut on the right and never
@@ -85,8 +87,10 @@ export const PresentView = {
         unread.openNextUnread = noop;
         sidebar.toggle = noop;
         // No review marks (a deleted line, a customer name in it, would come
-        // back struck through) even if Review was left ON in this browser.
-        review.isOn = () => false;
+        // back struck through) even if Review was left ON in this browser:
+        // 0.8.2 — Review here starts OFF and is this window's own; only
+        // turning it on in this window's bar draws marks.
+        review.windowOnly();
         // 0.6.20: no ⌘E — the raw text (a Marp deck's speaker notes, the
         // front matter) is not for the other side.
         editor.toggle = noopAsync;
@@ -95,9 +99,14 @@ export const PresentView = {
         // the speaker notes this window never draws.
         presenter.open = noop;
         // 0.7.5: no review marks are drawn here, so no GET /api/diff either
-        // (it ran on every open and every live update).
-        diff.refresh = noopAsync;
-        diff._seedBaseline = noop;
+        // (it ran on every open and every live update). 0.8.2: still none
+        // while Review is OFF; turning it ON runs the check once and from
+        // then on as the ordinary window does.
+        const refresh = diff.refresh.bind(diff);
+        const seed = diff._seedBaseline.bind(diff);
+        diff.refresh = () => (review.isOn() ? refresh() : Promise.resolve());
+        diff._seedBaseline = (path, hash) => { if (review.isOn()) seed(path, hash); };
+        review.onChange((on) => { if (on) diff.refresh(); });
         // 0.8.1: the last (only) tab closed — ⌘W — ends this window.
         content.showWelcome = () => this.end('closed');
         this._watchCodeBlocks();

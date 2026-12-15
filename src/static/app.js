@@ -9,6 +9,7 @@ import './lib/tabRegistry.js';
 import { state } from './modules/state.js';
 import { jumpToHeading } from './modules/headingJump.js';
 import { PresentView } from './modules/presentView.js';
+import { PresentReviewBar } from './modules/presentReviewBar.js';
 import { elements } from './modules/dom.js';
 import {
     saveScrollPosition,
@@ -318,6 +319,8 @@ async function init() {
     // registers a listener, same as onSeen() above), placed here for
     // readability alongside the other review-surface managers.
     MarpDiffIndicator.init();
+    // 0.8.2: Review / ✓ 確認 at the bottom right of a present window.
+    PresentReviewBar.init(PresentView);
     KeyboardManager.init();
     PresenterView.init();
 
