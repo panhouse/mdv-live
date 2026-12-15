@@ -171,7 +171,7 @@ Markdown は CLI（`mdv pdf`）か画面の PDF ボタン（`Cmd+P`）で PDF �
 
 ### `mdv convert`（CSS を毎回指定する変換）
 
-`mdv convert` は覚えたスタイルを使わず、渡した物だけで変換します（`mdv.config.json` はカレントディレクトリの物を読む）。
+PDF にするのは `mdv pdf` に一本化しました（エージェント向けの手順書にも `mdv pdf` だけを載せています）。`mdv convert` は前からの使い方のために残してあり、覚えたスタイルを使わず、渡した物だけで変換します（`mdv.config.json` はカレントディレクトリの物を読む）。
 
 ```bash
 mdv convert report.md                                 # 出力は report.pdf

@@ -7,7 +7,7 @@ description: Markdown を相手に見せる（mdv show）・PDF にする（mdv 
 
 mdv（npm の `mdv-live`）は、エージェントが書いた Markdown を、スタイルを当てて人に見せるローカルの表示サーバー。エージェントが下のコマンドを打つ。
 
-- 結果を読むコマンド（`show`・`pdf`・`style`・`styles`・`styles new`・`convert`）には必ず `--json` を付ける（`--help`・`--version`・`-l` には付けない）。標準出力は JSON 1行だけ（誤りの時も）。成功は「終了コード 0」と下の「成功の印」の両方、失敗は「終了コードが非ゼロ」と JSON の `code` で見る。失敗した `mdv style` は何も書き換えていない。
+- 結果を読むコマンド（`show`・`pdf`・`style`・`styles`・`styles new`）には必ず `--json` を付ける（`--help`・`--version`・`-l` には付けない）。標準出力は JSON 1行だけ（誤りの時も）。成功は「終了コード 0」と下の「成功の印」の両方、失敗は「終了コードが非ゼロ」と JSON の `code` で見る。失敗した `mdv style` は何も書き換えていない。
 - サーバーの起動・ポートは `mdv show` が決める。自分で `mdv <フォルダ>` を起こさない。動いているサーバーを止めない（`mdv -k` を打たない）。例外：Codex など枠（サンドボックス）の中の AI はサーバーを起こせない（`SERVER_START_DENIED`）＝枠の外で `mdv <案件フォルダ> --no-browser` を立ててから（枠の外で打つ許可を人に求めるか、人に打ってもらう）`mdv show` を使う。
 - 人に CSS を書かせない。スタイルを決めるのはエージェントの `mdv style` だけ。
 - mdv のコマンドは md を書き換えない（書くのは案件の `.mdv/state.json`・`mdv.config.json`・スタイルの置き場と、`mdv pdf` の PDF だけ）。md を直すのは人に頼まれた時だけで、直す前に何を変えるかを伝える。`.mdv/state.json`・`mdv.config.json`・`styles.json` は消さない。
