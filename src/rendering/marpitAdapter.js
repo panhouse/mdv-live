@@ -125,10 +125,32 @@ export function isMarp(content) {
 }
 
 /**
- * Render の薄いラッパ（既存呼び出し元との互換用）。
+ * 0.7.3: the deck with a slide style (styles.json `"slides": true`) added
+ * after it as a Marp `<style>` — the screen (renderDeck) and the PDF
+ * (services/pdf.js exportMarpPdf) both go through here, so Marp scopes it
+ * to the slides (`div.marpit > … > section …`) and puts it after the
+ * theme in both. Appended at the end: the lines above keep their numbers.
+ * No style → the source unchanged.
+ *
+ * @param {string} rawSource
+ * @param {string|null|undefined} styleCss
+ * @returns {string}
  */
-export function renderDeck(rawSource) {
-  const { html, css, comments } = marp.render(rawSource);
+export function deckWithStyle(rawSource, styleCss) {
+  if (!styleCss) return rawSource;
+  // a `</style` in the CSS would end the block early (and let the rest in as Markdown)
+  const css = styleCss.replace(/<\/(style)/gi, '<\\/$1');
+  const sep = /\n$/.test(rawSource) ? '\n' : '\n\n';
+  return `${rawSource}${sep}<style>\n${css}\n</style>\n`;
+}
+
+/**
+ * Render の薄いラッパ（既存呼び出し元との互換用）。
+ * @param {string} rawSource
+ * @param {{styleCss?: string|null}} [options] - 0.7.3: a slide style (deckWithStyle)
+ */
+export function renderDeck(rawSource, { styleCss = null } = {}) {
+  const { html, css, comments } = marp.render(deckWithStyle(rawSource, styleCss));
   const slideCount = (html.match(/<section[^>]*>/g) || []).length;
   const notes = (comments || []).map((arr) =>
     Array.isArray(arr) ? arr.join('\n\n').trim() : ''

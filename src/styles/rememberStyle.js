@@ -16,7 +16,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { isMarp } from '../rendering/markdown.js';
 import { atomicWrite } from '../utils/atomicWrite.js';
 import { withLock } from '../concurrency/pathLock.js';
 import { checkSameProject, projectRoot, resolveAutoStyle } from './autoStyle.js';
@@ -129,7 +128,7 @@ export function resolveStyleOption(mdPath, style, { find = findPreset, home, dir
       if (e.code === 'CATALOG_INVALID') return { ok: false, code: e.code, error: e.message };
       throw e;
     }
-    if (preset) return { ok: true, name: preset.name, css: preset.css, pdfOptions: preset.pdfOptions, preset: true };
+    if (preset) return { ok: true, name: preset.name, css: preset.css, pdfOptions: preset.pdfOptions, preset: true, ...(preset.slides === true ? { slides: true } : {}) };
     if (looksLikePresetName(style)) return { ok: false, error: `style not found: ${style} (see: mdv styles)` };
   }
   const css = path.resolve(style);
@@ -211,6 +210,7 @@ export async function rememberAndResolve(mdPath, content, chosen, opts = {}, bef
     if (beforeWrite) beforeWrite(picked);
     await rememberStyle(mdPath, chosen, homeOpt);
   }
-  // a Marp deck wears its own theme on screen and in the PDF
-  return { picked, effective: !picked.error && picked.source === 'remembered' && !isMarp(content) };
+  // 0.7.3: a style of the other kind (a document style on a Marp deck, a
+  // slide style on a document) is remembered but does not apply (ignored)
+  return { picked, effective: !picked.error && picked.source === 'remembered' && !picked.ignored };
 }

@@ -65,7 +65,7 @@ Options:
   -h, --help            Show this help message
 
 Unknown options are an error (they used to be silently ignored).
-Marp decks (marp: true) ignore --style/--pdf-options.
+Marp decks (marp: true) ignore --style/--pdf-options here; \`mdv pdf\` gives a deck its slide style.
 
 Config file (mdv.config.json in the current directory), CLI flags win:
   css         Same as --style (custom CSS file path)
@@ -112,11 +112,12 @@ export function formatPdfToolError(err) {
  * @param {string} outputPath - Resolved output file path
  * @param {object} [deps]
  * @param {typeof exportMarpPdf} [deps.exportMarpPdf] - Injectable PDF generation seam.
+ * @param {string|null} [deps.styleCss] - 0.7.3: the deck's slide style (CSS text)
  * @returns {Promise<number>} Exit code
  */
-export async function convertMarpToPdf(inputPath, outputPath, { exportMarpPdf: exportMarp = exportMarpPdf } = {}) {
+export async function convertMarpToPdf(inputPath, outputPath, { exportMarpPdf: exportMarp = exportMarpPdf, styleCss = null } = {}) {
   try {
-    await exportMarp(inputPath, outputPath);
+    await exportMarp(inputPath, outputPath, { styleCss });
     console.log(`PDF saved: ${outputPath}`);
     return 0;
   } catch (err) {
@@ -226,9 +227,17 @@ export async function convertToPdf(inputPath, outputPath, styleArg, pdfOptionsPa
   console.log(`Converting ${inputPath} to PDF...`);
 
   if (isMarpFile) {
-    report.style = null;
+    // 0.7.3: `mdv pdf` passes the deck's slide style (deps.slideCss, a CSS
+    // path from pdfStyleFor); `mdv convert` keeps ignoring --style for a deck.
+    report.style = deps.slideCss ? path.resolve(deps.slideCss) : null;
     report.pdfOptions = null;
-    return convertMarpToPdf(resolved, finalOutput, deps);
+    let styleCss = null;
+    if (deps.slideCss) {
+      try { styleCss = await fs.readFile(deps.slideCss, 'utf-8'); } catch {
+        return failure('STYLE_NOT_FOUND', `css file not found: ${deps.slideCss}`);
+      }
+    }
+    return convertMarpToPdf(resolved, finalOutput, { ...deps, styleCss });
   }
 
   // Named preset from a preset folder (src/styles/presetDirs.js). Built-in
@@ -308,6 +317,7 @@ export async function runConvert({ values, positionals = [] }, { auto = false, h
 
   let styleArg;
   let pdfOptionsPath;
+  let slideCss = null;
   const extra = {};
   if (auto) {
     // 0.6.19: a wrong input (a .pdf, a missing file) fails before any style
@@ -338,6 +348,7 @@ export async function runConvert({ values, positionals = [] }, { auto = false, h
     if (!picked.ok) return styleFailure(values.json, picked.code, picked.error, { input: abs, ...picked.extra });
     styleArg = picked.css || undefined;
     pdfOptionsPath = values['pdf-options'] || picked.pdfOptions || undefined;
+    if (picked.slides) slideCss = picked.css;
     Object.assign(extra, picked.extra);
   } else {
     const config = await loadConfig(process.cwd());
@@ -346,19 +357,20 @@ export async function runConvert({ values, positionals = [] }, { auto = false, h
   }
 
   if (!values.json) {
-    return convertToPdf(input, values.output, styleArg, pdfOptionsPath);
+    return convertToPdf(input, values.output, styleArg, pdfOptionsPath, { slideCss });
   }
-  return runConvertJson(input, values.output, styleArg, pdfOptionsPath, { extra });
+  return runConvertJson(input, values.output, styleArg, pdfOptionsPath, { extra, slideCss });
 }
 
 /**
  * The style `mdv pdf` prints `abs` with (0.6.28: one rule with the screen).
  * With `style` (--style): remembered first (rememberAndResolve), then the
- * rule answers — a front matter css: wins over it. A Marp deck ignores
- * styles; nothing is remembered for it.
- * @returns {Promise<{ok: true, css: string|null, pdfOptions: string|null, extra: object}
+ * rule answers — a front matter css: wins over it. 0.7.3: a Marp deck goes
+ * the same way (remembered too); only a slide style applies to it, and a
+ * style of the other kind answers styleIgnored (src/styles/autoStyle.js).
+ * @returns {Promise<{ok: true, css: string|null, pdfOptions: string|null, slides: boolean, extra: object}
  *   | {ok: false, code: string, error: string, extra: object}>}
- *   extra = {styleName, styleReason, effective?, styleCandidates?}
+ *   extra = {styleName, styleReason, effective?, styleIgnored?, styleCandidates?}
  */
 export async function pdfStyleFor(abs, style, { home } = {}) {
   const homeOpt = home ? { home } : {};
@@ -381,9 +393,6 @@ export async function pdfStyleFor(abs, style, { home } = {}) {
     const find = home ? (n) => findPreset(n, presetDirs({ home })) : undefined;
     const chosen = resolveStyleOption(abs, style, { ...(find ? { find } : {}), ...homeOpt });
     if (!chosen.ok) return { ok: false, code: chosen.code || 'STYLE_NOT_FOUND', error: chosen.error, extra };
-    if (isMarp(content)) {
-      return { ok: true, css: chosen.css, pdfOptions: chosen.pdfOptions, extra: { styleName: chosen.name, styleReason: 'option' } };
-    }
     let effective;
     try {
       ({ picked, effective } = await rememberAndResolve(abs, content, chosen, { ...homeOpt, ...(find ? { findPreset: find } : {}) }));
@@ -398,6 +407,7 @@ export async function pdfStyleFor(abs, style, { home } = {}) {
     extra.styleReason = picked.source;
   }
   extra.styleName = nameOf(picked);
+  if (picked.ignored) extra.styleIgnored = picked.ignored;
   if (picked.candidates) extra.styleCandidates = picked.candidates;
   if (picked.error || picked.source === 'undecided') {
     const code = picked.error ? (picked.code || 'STYLE_NOT_FOUND') : 'STYLE_UNDECIDED';
@@ -405,7 +415,7 @@ export async function pdfStyleFor(abs, style, { home } = {}) {
       || 'no style is chosen for this file but the project has styles/ — pick one: mdv pdf <file> --style <name> (see: mdv styles)';
     return { ok: false, code, error, extra };
   }
-  return { ok: true, css: picked.css, pdfOptions: picked.pdfOptions, extra };
+  return { ok: true, css: picked.css, pdfOptions: picked.pdfOptions, slides: !!picked.slides, extra };
 }
 
 /** Is `file` (its real path) inside one of `roots` (real paths)? */
@@ -489,8 +499,8 @@ export function runListStyles(json, { list = listPresets, dirs = presetDirs } = 
   const presets = list();
   if (json) {
     const styles = [
-      { name: 'default', label: '標準', aliases: [], for: 'built-in (A4, 20mm margins)', css: null, pdfOptions: null },
-      ...presets.map(({ name, label, aliases, for: forText, css, pdfOptions }) => ({ name, label, aliases, for: forText, css, pdfOptions })),
+      { name: 'default', label: '標準', aliases: [], for: 'built-in (A4, 20mm margins)', slides: false, css: null, pdfOptions: null },
+      ...presets.map(({ name, label, aliases, for: forText, slides, css, pdfOptions }) => ({ name, label, aliases, for: forText, slides, css, pdfOptions })),
     ];
     // `presets` = the 0.6.18 --list-styles shape, kept for callers of that.
     process.stdout.write(JSON.stringify({ ok: true, dirs: dirs(), styles, presets }) + '\n');
@@ -500,7 +510,7 @@ export function runListStyles(json, { list = listPresets, dirs = presetDirs } = 
   console.log(`Style folders: ${folders.length ? folders.join(', ') : '(none) — set MDV_STYLES_DIR or create ~/.mdv/styles'}`);
   console.log('default  標準  built-in (A4, 20mm margins)');
   for (const p of presets) {
-    console.log(`${p.name}  ${p.label || '-'}  ${p.for || ''}  ${p.css}`);
+    console.log(`${p.name}  ${p.label || '-'}  ${p.for || ''}${p.slides ? '  (slides)' : ''}  ${p.css}`);
   }
   return 0;
 }
@@ -528,9 +538,11 @@ Style, first hit wins (the same rule the screen and its print button use):
      then it stops (exit 2, STYLE_UNDECIDED) and lists what to pick from.
 Paired PDF options: pdf-options-<name>.json next to the CSS. --pdf-options always wins.
 A style that does not exist is exit 2 (STYLE_NOT_FOUND).
+A Marp deck (marp: true) wears only a slide style ("slides": true in styles.json);
+a document wears no slide style. Otherwise styleIgnored says why (not-slide-style | slide-style).
 
 --json prints one line on stdout:
-  {ok,input,output,style,pdfOptions,styleName,styleReason,effective?,bytes,pages,fresh}
+  {ok,input,output,style,pdfOptions,styleName,styleReason,effective?,styleIgnored?,bytes,pages,fresh}
   styleReason = option | front-matter | remembered | mdv.config.json | default
   errors: {ok:false,code,error,styles?}
   fresh:false = this run did not write the PDF (an old file is still there).

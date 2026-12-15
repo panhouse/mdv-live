@@ -240,7 +240,7 @@ export function setupFileRoutes(app, options = {}) {
       }
 
       const relativeDir = path.dirname(relativePath);
-      const rendered = await renderFile(fullPath, relativeDir === '.' ? '' : relativeDir);
+      const rendered = await renderFile(fullPath, relativeDir === '.' ? '' : relativeDir, { rootDir });
       res.json({ name, ...rendered });
     } catch (err) {
       if (err.code === 'ENOENT') {

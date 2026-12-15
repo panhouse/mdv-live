@@ -261,7 +261,7 @@ describe('mdv style / mdv styles new', () => {
     assert.strictEqual(r.code, 0);
     assert.deepStrictEqual(r.out, {
       ok: true, name: 'report-wide', css: path.join(presets, 'report-wide.css'), pdfOptions: path.join(presets, 'pdf-options-report-wide.json'),
-      label: '横長', for: '提案書（横）', from: 'report', dir: presets,
+      label: '横長', for: '提案書（横）', slides: false, from: 'report', dir: presets,
     });
     assert.strictEqual(await fs.readFile(r.out.css, 'utf-8'), '/* report */\nh1{color:red}\n');
     assert.strictEqual(await fs.readFile(r.out.pdfOptions, 'utf-8'), '{"landscape":true}\n');

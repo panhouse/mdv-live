@@ -153,7 +153,7 @@ export function setupWatcher(rootDir, wss, options = {}) {
     const relativeDir = path.dirname(relativePath);
 
     try {
-      const rendered = await renderFile(filePath, relativeDir === '.' ? '' : relativeDir);
+      const rendered = await renderFile(filePath, relativeDir === '.' ? '' : relativeDir, { rootDir });
 
       // Change tracking (0.6.3): journal the raw source BEFORE broadcasting,
       // so a diff request racing this WS message can already use this
@@ -220,7 +220,7 @@ export function setupWatcher(rootDir, wss, options = {}) {
     if (!watched) return;
     try {
       const relativeDir = path.dirname(relativePath);
-      const rendered = await renderFile(filePath, relativeDir === '.' ? '' : relativeDir);
+      const rendered = await renderFile(filePath, relativeDir === '.' ? '' : relativeDir, { rootDir });
       wss.broadcastFileUpdate(relativePath, { type: 'file_update', path: relativePath, ...rendered, etag: makeEtag(rendered.raw) });
     } catch (err) {
       console.error(`Error rendering ${relativePath}:`, err);

@@ -159,6 +159,7 @@ mdv pdf 04_提案/提案.md                            # 決めたスタイル�
 - 効く順は md の前文の `css:` → 覚えた物（`mdv style <md> <名前>` か `mdv show/pdf --style <名前>`）→ `mdv.config.json`（md のフォルダから案件のフォルダまで）→ 既定。`--style` を付けても前文の `css:` には勝ちません（JSON の `effective:false`）。案件の `styles/` に CSS が在るのに決めていない時は、`mdv pdf` が止まって候補を返します。
 - 案件＝`~/projects/<案件>`、無ければ git の root、無ければ md のフォルダ。CSS・PDF の設定は案件の中かスタイルの置き場の物だけを使い、リンク越しに別の案件の物は読み書きしません。
 - スタイルの CSS は文書の枠の中にだけ効きます（本文の `<style>`・固定配置も、画面の操作の帯やツリーには届きません）。
+- Marp のスライド（前文 `marp: true`）には、スライド用のスタイル（`styles.json` で `"slides": true`。`mdv styles new <名前> --from default --slides` で作る）だけが効きます。画面（発表の画面も）と PDF で、スライド自身のテーマの後ろに足されます。文書用のスタイルを決めたスライドは Marp のテーマのまま、スライド用のスタイルを決めた普通の md は標準の見た目のままで、JSON の `effective:false`・`styleIgnored` で分かります。サンプルは `src/styles/slides.example.css`。
 
 ## PDF Export
 
@@ -295,7 +296,7 @@ paginate: true
 
 ### サポートされるMarp機能
 
-- **テーマ**: default, gaia, uncover
+- **テーマ**: default, gaia, uncover（その上にスライド用のスタイルを足せます。上の「スタイル」の節）
 - **ディレクティブ**: paginate, header, footer, backgroundColor, lang, headingDivider, etc.
 - **headingDivider**: scalar (`headingDivider: 2`) / inline-array (`[1, 2]`) / block-array 全形式
 - **スライド区切り**: `---` / `***` / `___` (CommonMark thematic break 全形式)

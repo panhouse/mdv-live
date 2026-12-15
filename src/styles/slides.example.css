@@ -1,0 +1,80 @@
+/* Slides style — a sample slide style for Marp decks (marp: true) */
+
+/*
+ * A slide style is marked "slides": true in styles.json
+ * (`mdv styles new <name> --from default --slides`). mdv adds it after the
+ * deck's Marp theme, on screen and in the PDF; Marp scopes every rule to
+ * the slides, so `section` is one slide and `h1` is a heading on a slide.
+ *
+ * Images: a relative url() is read from the .md's folder, not from this
+ * file's folder — put a logo here as a data: URI
+ * (url('data:image/svg+xml;base64,...')) so the style works anywhere.
+ */
+
+/* ── Colors and type (one slide = section) ───────────────── */
+
+section {
+  --accent: #1a6496;
+  --accent-light: #e8f1f8;
+  --text: #222;
+  --muted: #666;
+
+  font-family: 'Noto Sans JP', 'Noto Sans CJK JP', sans-serif;
+  font-size: 26px;
+  line-height: 1.6;
+  color: var(--text);
+  background: #fff;
+  padding: 56px 64px 48px;
+}
+
+/* ── Headings ────────────────────────────────────────────── */
+
+/* The slide title: a bar on the left */
+h1 {
+  font-size: 40px;
+  color: var(--accent);
+  border-left: 8px solid var(--accent);
+  padding-left: 16px;
+  margin: 0 0 24px;
+}
+
+h2 {
+  font-size: 30px;
+  color: var(--text);
+  margin: 0 0 16px;
+}
+
+/* A title slide: <!-- _class: title --> */
+section.title {
+  justify-content: center;
+  background: var(--accent);
+  color: #fff;
+}
+section.title h1 {
+  color: #fff;
+  border-left: none;
+  padding-left: 0;
+  font-size: 56px;
+}
+
+/* ── Tables ──────────────────────────────────────────────── */
+
+table {
+  border-collapse: collapse;
+  font-size: 22px;
+}
+th {
+  background: var(--accent-light);
+  color: var(--accent);
+}
+th, td {
+  border: 1px solid #ccc;
+  padding: 6px 12px;
+}
+
+/* ── Page number (paginate: true) ────────────────────────── */
+
+section::after {
+  color: var(--muted);
+  font-size: 18px;
+}

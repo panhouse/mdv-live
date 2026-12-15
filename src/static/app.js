@@ -107,8 +107,11 @@ async function refreshCurrentTab() {
         // null would otherwise force a spurious re-render through the wrong
         // renderer on every focus (codex round-10).
         // 0.6.20: '' is a real content (the file was emptied) — draw it.
+        // 0.7.3: a deck whose slide style changed comes back with the same
+        // text and slides but another CSS — that is a change too.
         const changed = typeof data.content === 'string'
-            && ((data.etag && data.etag !== tab.etag) || data.content !== tab.content);
+            && ((data.etag && data.etag !== tab.etag) || data.content !== tab.content
+                || (tab.isMarp && data.isMarp && data.css !== tab.css));
         if (changed) {
             // Full rendered-file contract via the SSOT helper — hand-copying
             // only content/raw left tab.etag stale, which tricked

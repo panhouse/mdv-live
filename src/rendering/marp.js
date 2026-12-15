@@ -15,10 +15,11 @@ import { renderDeck } from './marpitAdapter.js';
 /**
  * Render Marp presentation to HTML.
  * @param {string} content - Markdown content with Marp frontmatter
+ * @param {{styleCss?: string|null}} [options] - 0.7.3: a slide style (marpitAdapter.deckWithStyle)
  * @returns {{ html: string, css: string, slideCount: number, notes: string[], notesMultiplicity: number[] }}
  */
-export function renderMarp(content) {
-  return renderDeck(content);
+export function renderMarp(content, options) {
+  return renderDeck(content, options);
 }
 
 /**

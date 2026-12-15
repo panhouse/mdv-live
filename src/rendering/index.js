@@ -9,6 +9,7 @@ import { renderMarkdown, isMarp } from './markdown.js';
 import { renderMarp } from './marp.js';
 import { analyseSource } from '../utils/lineMath.js';
 import { makeEtag } from '../utils/etag.js';
+import { slideCssFor } from '../styles/autoStyle.js';
 
 /**
  * Render code with syntax highlighting markup
@@ -82,14 +83,17 @@ function rewriteMediaPaths(html, relativeDir) {
  * Render a file and return content for the frontend
  * @param {string} filePath - Full path to the file
  * @param {string} [relativeDir] - Directory of the file relative to rootDir (for resolving relative paths)
+ * @param {{rootDir?: string}} [options] - the viewer's root (where a deck's slide style may live, src/styles/autoStyle.js)
  * @returns {Promise<Object>} Rendered content and metadata
  */
-export async function renderFile(filePath, relativeDir) {
+export async function renderFile(filePath, relativeDir, { rootDir } = {}) {
   const content = await fs.readFile(filePath, 'utf-8');
   const fileType = getFileType(filePath);
 
   if (fileType.type === 'markdown') {
-    return renderMarkdownFile(content, relativeDir);
+    // 0.7.3: a Marp deck wears its slide style (src/styles/autoStyle.js)
+    const styleCss = slideCssFor(filePath, content, rootDir ? { serverRoot: rootDir } : {});
+    return renderMarkdownFile(content, relativeDir, styleCss);
   }
 
   if (fileType.type === 'code') {
@@ -113,11 +117,12 @@ export async function renderFile(filePath, relativeDir) {
  * Render markdown content, detecting Marp presentations
  * @param {string} content - Raw markdown content
  * @param {string} [relativeDir] - Directory relative to rootDir for resolving image paths
+ * @param {string|null} [styleCss] - 0.7.3: the deck's slide style (Marp only)
  * @returns {Object} Rendered content and metadata
  */
-function renderMarkdownFile(content, relativeDir) {
+function renderMarkdownFile(content, relativeDir, styleCss = null) {
   if (isMarp(content)) {
-    const { html, css, notes, notesMultiplicity } = renderMarp(content);
+    const { html, css, notes, notesMultiplicity } = renderMarp(content, { styleCss });
     const lineInfo = analyseSource(content);
     return {
       content: rewriteMediaPaths(html, relativeDir),

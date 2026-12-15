@@ -119,7 +119,8 @@ Usage: mdv show <file> [--heading <text>] [--style <name|file.css>] [--open | --
                     status = "ready" (URL only, screen untouched, shown:false) | "shown" (shown:true)
                              | "url" (--popout --url-only: the pop-out's URL, shown:false)
                     styleReason = option | remembered | front-matter | mdv.config.json | default | undecided
-                    with --style: effective (false = a front matter css: still wins)
+                    with --style: effective (false = a front matter css: still wins,
+                    or styleIgnored: not-slide-style | slide-style)
                     undecided → styleCandidates + styles [{name,label,for}]
                     errors: {ok:false,code,error,candidates?,styles?}
 
@@ -517,6 +518,8 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
     if (watchReady !== null) result.watchReady = watchReady;
     if (watchReason) result.watchReason = watchReason;
     if (chosen) result.effective = effective;
+    // 0.7.3: a style of the other kind (slides ↔ documents) does not apply
+    if (style.ignored) result.styleIgnored = style.ignored;
     if (warning) result.warning = warning;
     if (style.css) result.css = style.css;
     if (style.candidates) {

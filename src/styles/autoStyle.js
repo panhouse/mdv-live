@@ -35,6 +35,14 @@
  * also searches up to the viewer's root (0.6.20); a real project never
  * does, so the screen and `mdv pdf` answer the same (0.6.31).
  *
+ * 0.7.3: slides and documents. A style marked `"slides": true` in its
+ * styles.json is for Marp decks; every other style (and any CSS named by a
+ * path) is for documents. A style of the other kind is still the answer's
+ * `name` (it stays remembered) but does not apply: `css`/`pdfOptions` are
+ * null and `ignored` says why — 'not-slide-style' (a deck keeps its own
+ * Marp theme) or 'slide-style' (a document keeps the built-in look). The
+ * screen, its PDF button and `mdv pdf` all read this one answer.
+ *
  * Paired PDF options follow src/styles/presetDirs.js pairedPdfOptions()
  * (pdf-options-<name>.json → shorter names → pdf-options.json) in the
  * folder the CSS lives in, unless the source names its own.
@@ -181,7 +189,7 @@ export function styleDependencies(mdPath, picked, opts = {}) {
  *   remembered = use this instead of .mdv/state.json (answer before writing)
  *   config = {file, value}: 0.6.37 — read `value` (null = no file) instead of
  *   that mdv.config.json (`mdv style <folder>` answers before writing)
- * @returns {{css: string|null, pdfOptions: string|null, source: 'remembered'|'front-matter'|'mdv.config.json'|'default'|'undecided', candidates?: string[], error?: string, code?: 'STYLE_NOT_FOUND'|'STATE_INVALID'|'CONFIG_INVALID'|'CATALOG_INVALID'|'STYLES_UNREADABLE'}}
+ * @returns {{css: string|null, pdfOptions: string|null, slides?: boolean, ignored?: 'not-slide-style'|'slide-style', source: 'remembered'|'front-matter'|'mdv.config.json'|'default'|'undecided', candidates?: string[], error?: string, code?: 'STYLE_NOT_FOUND'|'STATE_INVALID'|'CONFIG_INVALID'|'CATALOG_INVALID'|'STYLES_UNREADABLE'}}
  */
 export function resolveAutoStyle(mdPath, content, opts = {}) {
   const home = opts.home || os.homedir();
@@ -202,7 +210,7 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
         if (e.code !== 'CATALOG_INVALID') throw e;
         return { css: null, pdfOptions: null, source, code: 'CATALOG_INVALID', error: e.message };
       }
-      if (preset) return guard({ css: preset.css, pdfOptions: preset.pdfOptions, source, name: preset.name || value }, value);
+      if (preset) return guard({ css: preset.css, pdfOptions: preset.pdfOptions, source, name: preset.name || value, ...(preset.slides === true ? { slides: true } : {}) }, value);
       if (looksLikePresetName(value)) return { css: null, pdfOptions: null, source, code: 'STYLE_NOT_FOUND', error: `css preset not found: ${value}` };
     }
     const css = path.resolve(base, value);
@@ -234,6 +242,14 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
     }
     return { ...picked, pdfOptions: file };
   };
+  // 0.7.3: a style applies only to its own kind of file (module docstring)
+  const deck = isMarp(content);
+  const fit = (picked) => {
+    if (picked.error || !picked.css) return picked;
+    if (deck && picked.slides) return { ...picked, pdfOptions: null };
+    if (!deck && !picked.slides) return picked;
+    return { ...picked, css: null, pdfOptions: null, ignored: deck ? 'not-slide-style' : 'slide-style' };
+  };
 
   // 1. a `css:` written in the file's own front matter (read, never
   // written). 0.6.20: before the remembered one — the memory is keyed by
@@ -241,7 +257,7 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
   // must not wear the old one's style when it names its own.
   const fm = readFrontMatter(content);
   if (fm.css) {
-    return withPdf(fromValue(fm.css, mdDir, 'front-matter'), fm['pdf-options'] || fm.pdfOptions, mdDir);
+    return fit(withPdf(fromValue(fm.css, mdDir, 'front-matter'), fm['pdf-options'] || fm.pdfOptions, mdDir));
   }
 
   // 2. what `mdv show/pdf --style` remembered (.mdv/state.json).
@@ -249,7 +265,7 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
   // were this" — `mdv style` asks before writing, so a failure writes nothing.
   const remembered = Object.hasOwn(opts, 'remembered') ? opts.remembered : readRememberedStyle(mdPath, { home });
   if (remembered && remembered.error) return { css: null, pdfOptions: null, source: 'remembered', code: 'STATE_INVALID', error: remembered.error };
-  if (remembered) return fromValue(remembered.value, remembered.root, 'remembered');
+  if (remembered) return fit(fromValue(remembered.value, remembered.root, 'remembered'));
 
   // 3. mdv.config.json, from the file's folder up to the project — or up to
   // the viewer's root when that is higher (0.6.20: a plain folder, neither
@@ -273,7 +289,7 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
       }
     }
     if (parsed && typeof parsed.css === 'string') {
-      return withPdf(fromValue(parsed.css, dir, 'mdv.config.json'), typeof parsed.pdfOptions === 'string' ? parsed.pdfOptions : null, dir);
+      return fit(withPdf(fromValue(parsed.css, dir, 'mdv.config.json'), typeof parsed.pdfOptions === 'string' ? parsed.pdfOptions : null, dir));
     }
     if (parsed && typeof parsed.pdfOptions === 'string') {
       const own = withPdf({ css: null, pdfOptions: null, source: 'mdv.config.json', name: 'default' }, parsed.pdfOptions, dir);
@@ -286,7 +302,7 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
   // 0.6.34: a Marp deck wears its own theme — never undecided (mdv pdf
   // refused a deck in a project with styles/ for a style it never uses)
   const candidates = [];
-  for (const dir of isMarp(content) ? [] : dirs) {
+  for (const dir of deck ? [] : dirs) {
     const stylesDir = path.join(dir, 'styles');
     if (!isDir(stylesDir)) continue;
     // 0.6.34: an unreadable styles/ is an answer, never a throw (the
@@ -302,4 +318,22 @@ export function resolveAutoStyle(mdPath, content, opts = {}) {
   if (candidates.length) return { css: null, pdfOptions: null, source: 'undecided', candidates };
   if (configPdfOptions) return { css: null, pdfOptions: configPdfOptions, source: 'mdv.config.json', name: 'default' };
   return { css: null, pdfOptions: null, source: 'default' };
+}
+
+/**
+ * 0.7.3: the slide style a Marp deck wears on screen and from the screen's
+ * PDF button — the CSS text, or null (not a deck, no slide style, or the
+ * style cannot be read: the deck then shows in its own theme, as before).
+ * `mdv pdf` reports failures instead (src/cli/convert.js pdfStyleFor).
+ * @param {string} mdPath
+ * @param {string} content
+ * @param {Parameters<typeof resolveAutoStyle>[2]} [opts]
+ * @returns {string|null}
+ */
+export function slideCssFor(mdPath, content, opts = {}) {
+  if (!isMarp(content)) return null;
+  let picked;
+  try { picked = resolveAutoStyle(mdPath, content, opts); } catch { return null; }
+  if (picked.error || !picked.css || !picked.slides) return null;
+  try { return fs.readFileSync(picked.css, 'utf-8'); } catch { return null; }
 }
