@@ -12,6 +12,7 @@
  */
 
 import { execSync } from 'node:child_process';
+import http from 'node:http';
 
 /**
  * @typedef {{pid: string, port: string, command: string}} MdvProcessInfo
@@ -21,21 +22,43 @@ import { execSync } from 'node:child_process';
 const INFO_TIMEOUT_MS = 2000;
 
 /**
- * GET http://host:port/api/info with node's own fetch (0.7.4: no curl — a
- * machine without it could not stop its real mdv). Null when it does not
- * answer with JSON in time.
+ * GET http://host:port/api/info with node's http.get (0.7.4: no curl — a
+ * machine without it could not stop its real mdv). Like main's curl without
+ * -L it does not follow a redirect (a server redirecting to an mdv is not
+ * one), and unlike fetch() it takes any port (fetch refuses 6000 etc.).
+ * Null when it does not answer 200 with JSON in time.
  *
  * @param {string} host - URL host (`127.0.0.1`, `[::1]`, `localhost`)
  * @param {string} port
  * @returns {Promise<object|null>}
  */
-export async function fetchInfo(host, port) {
-  try {
-    const res = await fetch(`http://${host}:${port}/api/info`, { signal: AbortSignal.timeout(INFO_TIMEOUT_MS) });
-    return await res.json();
-  } catch {
-    return null;
-  }
+export function fetchInfo(host, port) {
+  return new Promise((resolve) => {
+    const done = (value) => {
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const req = http.get(`http://${host}:${port}/api/info`, (res) => {
+      if (res.statusCode !== 200) {
+        res.resume();
+        done(null);
+        return;
+      }
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { body += chunk; });
+      res.on('end', () => {
+        try {
+          done(JSON.parse(body));
+        } catch {
+          done(null);
+        }
+      });
+      res.on('error', () => done(null));
+    });
+    const timer = setTimeout(() => req.destroy(), INFO_TIMEOUT_MS);
+    req.on('error', () => done(null));
+  });
 }
 
 /** Whether an /api/info answer is an mdv server's (its folder and server id — src/server.js). */

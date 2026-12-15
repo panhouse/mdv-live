@@ -11,6 +11,7 @@
 
 import { describe, it, before, after } from 'node:test';
 import { spawn } from 'node:child_process';
+import http from 'node:http';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -382,5 +383,67 @@ describe('cli/serverRegistry: a real mdv is found without curl', () => {
     }
     assert.deepStrictEqual(killed, [String(child.pid)], lines.join('\n'));
     assert.strictEqual(code, 0);
+  });
+});
+
+// 0.7.4 (Astra, 2nd): the /api/info question goes by node's http.get, like
+// the curl (no -L) of main did: (1) a server that redirects /api/info to an
+// mdv is not an mdv; (2) an mdv on a port fetch() refuses as "bad" (6000,
+// 6665-6669 ...) is still found.
+describe('cli/serverRegistry: the /api/info question does not follow redirects and takes any port', () => {
+  const servers = [];
+  const mdvAnswerServer = () => http.createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(MDV_INFO);
+  });
+  const listen = (srv, port) => new Promise((resolve) => {
+    srv.once('error', () => resolve(false));
+    srv.listen(port, '127.0.0.1', () => resolve(true));
+  });
+  let mdvPort;
+  let redirectPort;
+  let badPort = null;
+
+  before(async () => {
+    const mdv = mdvAnswerServer();
+    await listen(mdv, 0);
+    mdvPort = String(mdv.address().port);
+    const redirect = http.createServer((req, res) => {
+      res.writeHead(302, { Location: `http://127.0.0.1:${mdvPort}/api/info` });
+      res.end();
+    });
+    await listen(redirect, 0);
+    redirectPort = String(redirect.address().port);
+    servers.push(mdv, redirect);
+    for (const p of [6000, 6665, 6666, 6667, 6668, 6669, 5060, 5061]) {
+      const srv = mdvAnswerServer();
+      if (await listen(srv, p)) {
+        badPort = String(p);
+        servers.push(srv);
+        break;
+      }
+    }
+  });
+
+  after(async () => {
+    for (const srv of servers) await new Promise((r) => srv.close(r));
+  });
+
+  const lsofAt = (pid, port) => `node      ${pid} u   23u  IPv4 0x1234567890abcdef      0t0  TCP 127.0.0.1:${port} (LISTEN)`;
+
+  it('(1) a server redirecting /api/info to an mdv is not stopped', async () => {
+    const exec = (command) => (command.startsWith('lsof') ? lsofAt(7001, redirectPort) : 'node redirector.js');
+    const killed = [];
+    await withCapturedConsole(async () => {
+      await killServers(null, true, { exec, kill: (pid) => killed.push(String(pid)) });
+    });
+    assert.deepStrictEqual(killed, []);
+  });
+
+  it('(2) an mdv on a port fetch() calls bad is found', async (t) => {
+    if (!badPort) return t.skip('every fetch-blocked port is in use here');
+    const exec = (command) => (command.startsWith('lsof') ? lsofAt(7002, badPort) : 'node /opt/homebrew/bin/mdv');
+    const procs = await getMdvProcesses(exec);
+    assert.deepStrictEqual(procs.map((p) => p.port), [badPort]);
   });
 });
