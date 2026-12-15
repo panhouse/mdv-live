@@ -293,7 +293,8 @@ async function init() {
         review: ReviewModeManager,
         editor: EditorManager,
         presenter: PresenterView,
-        diff: DiffReviewManager
+        diff: DiffReviewManager,
+        content: ContentRenderer
     });
     SidebarManager.init();
     ResizeHandler.init();
@@ -373,6 +374,11 @@ async function init() {
             await TabManager.open(cleanPath);
             if (initialHeading) jumpToHeading(initialHeading, undefined, initialHeadingIndex);
         }
+    }
+    // 0.8.1: a present window that got no document (no path, or the file
+    // could not be opened) says so instead of a blank page.
+    if (PresentView.on && state.activeTabIndex < 0) {
+        PresentView.end(initialPath ? 'notOpened' : 'closed');
     }
 
     // 0.6.33: on the shared screen no link leaves the document for this

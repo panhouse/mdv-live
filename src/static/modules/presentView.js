@@ -15,7 +15,11 @@
  *  - a wide code block (a logic tree) is never cut on the right and never
  *    needs a sideways scroll: its font shrinks a little to the box, and
  *    below the floor it wraps, a tree keeping its branch marks
- *    (lib/codeFit.js, 0.6.30).
+ *    (lib/codeFit.js, 0.6.30);
+ *  - 0.8.1: never the "Select a file" screen — it points at a sidebar and
+ *    an ⌘E this window does not have (岡本「なんも操作できんしこれ」). With
+ *    no document left (⌘W, a file that cannot be opened) the window
+ *    closes itself; if the browser refuses, one sentence says so (end()).
  *
  * A window opened the ordinary way (`mdv <folder>`) is unchanged.
  * The view survives the URL rewrites tabs make (utils.updateUrlPath keeps
@@ -25,6 +29,11 @@ import { elements } from './dom.js';
 import { fitCodeBlocks } from '../lib/codeFit.js';
 
 export const PRESENT_PARAM = 'present';
+
+export const ENDED_TEXT = {
+    closed: 'この文書は閉じられました。このウィンドウを閉じてください。',
+    notOpened: 'この文書を開けませんでした。このウィンドウを閉じてください。'
+};
 
 const noop = () => {};
 const noopAsync = async () => {};
@@ -39,6 +48,23 @@ export const PresentView = {
         if (!this.on) return;
         document.body.classList.add('present-mode');
         elements.sidebar.classList.add('collapsed');
+        // index.html ships the welcome in #content — not here (0.8.1).
+        elements.content.replaceChildren();
+    },
+
+    /**
+     * 0.8.1: no document to show any more. Draw the one sentence first, then
+     * ask the browser to close the window (a script-opened popup and a
+     * Chromium `--app` window closed in testing); a refused one keeps the
+     * sentence.
+     * @param {'closed'|'notOpened'} reason
+     */
+    end(reason) {
+        const p = document.createElement('p');
+        p.className = 'present-ended';
+        p.textContent = ENDED_TEXT[reason];
+        elements.content.replaceChildren(p);
+        if (reason === 'closed') window.close();
     },
 
     /**
@@ -47,7 +73,7 @@ export const PresentView = {
      * too. Managers are passed in (setter-injection style) to avoid imports
      * that would make this module depend on the whole app.
      */
-    seal({ fileTree, search, unread, sidebar, review, editor, presenter, diff }) {
+    seal({ fileTree, search, unread, sidebar, review, editor, presenter, diff, content }) {
         if (!this.on) return;
         for (const m of ['load', 'update', 'expandDirectory', 'loadMore', 'expandToPath']) {
             fileTree[m] = noopAsync;
@@ -72,6 +98,8 @@ export const PresentView = {
         // (it ran on every open and every live update).
         diff.refresh = noopAsync;
         diff._seedBaseline = noop;
+        // 0.8.1: the last (only) tab closed — ⌘W — ends this window.
+        content.showWelcome = () => this.end('closed');
         this._watchCodeBlocks();
     },
 

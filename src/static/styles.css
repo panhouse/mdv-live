@@ -1059,6 +1059,17 @@ body:has(#serverChangedNotice) .container { margin-top: 40px; height: calc(100vh
 .welcome p { font-size: 14px; margin-bottom: 8px; }
 .welcome kbd { background: var(--bg-tertiary); padding: 2px 6px; border-radius: 4px; font-size: 12px; }
 
+/* 0.8.1: a present window with no document left (modules/presentView.js end()) */
+.present-ended {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 15px;
+}
+
 /* ============================================================
    Mermaid Diagrams
    ============================================================ */
