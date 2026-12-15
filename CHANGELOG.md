@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] - 2026-12-15
+
+別ウィンドウ（`mdv show --open` と、ツールバーの「別ウィンドウで開く」で出る、文書だけの画面）で、操作できない「Select a file」の画面が出なくなった。
+
+- 別ウィンドウで ⌘W を押して文書を閉じると、空の画面を出さずにそのウィンドウ自身が閉じる。ブラウザが閉じるのを拒む時は「この文書は閉じられました。このウィンドウを閉じてください。」の1文だけを出す。前はサイドバーも ⌘E も無い画面に「Choose a file from the sidebar」と操作の案内が出て、何もできなかった。
+- 開こうとしたファイルが無い（消えた・名前が変わった後の URL）別ウィンドウと、ファイルの指定が無い別ウィンドウ（閉じられなかった後の再読み込み）も、空の画面でなく1文（「この文書を開けませんでした。このウィンドウを閉じてください。」など）を出す。
+- 普通のウィンドウ（`mdv <フォルダ>`）は変わらない。最後のタブを閉じると今までどおり「Select a file」が出る。
+
 ## [0.8.0] - 2026-12-15
 
 AI のエージェントが mdv を使う時の遠回りと行き止まりを減らす直し。
