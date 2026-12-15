@@ -49,7 +49,7 @@ import { blockAnchor, matchHeading, popoutKey, popoutUrl, sectionAnchor } from '
 import { checkSameProject, projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
 import { checkRememberWritable, rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
 import { presetDirs, styleChoices } from '../styles/presetDirs.js';
-import { UsageError } from './errors.js';
+import { styleUndecided, UsageError } from './errors.js';
 
 export const SHOW_OPTIONS = {
   heading: { type: 'string' },
@@ -121,7 +121,9 @@ Usage: mdv show <file> [--heading <text>] [--style <name|file.css>] [--open | --
                     styleReason = option | remembered | front-matter | mdv.config.json | default | undecided
                     with --style: effective (false = a front matter css: still wins,
                     or styleIgnored: not-slide-style | slide-style)
-                    undecided → styleCandidates + styles [{name,label,for}]
+                    undecided → styleCandidates + styles [{name,label,for}]; with --open /
+                    --popout / --url-only it stops instead (STYLE_UNDECIDED, exit 1) and
+                    says the command to run next (next: the same with --style <style>)
                     errors: {ok:false,code,error,candidates?,styles?}
 
 Without --open / --popout nothing on screen changes (status "ready").
@@ -368,6 +370,18 @@ async function showOnScreen(server, request, openUrl, deps) {
   return { opened };
 }
 
+/** The flags of this `mdv show` (but --style / --json), to say the next command. */
+function showFlags(values) {
+  const flags = [];
+  if (values.heading) flags.push('--heading', values.heading);
+  if (values.root) flags.push('--root', values.root);
+  if (values.open) flags.push('--open');
+  if (values.popout) flags.push('--popout');
+  if (values.block !== undefined) flags.push(...(values.block === '' ? ['--block'] : ['--block', values.block]));
+  if (values['url-only']) flags.push('--url-only');
+  return flags;
+}
+
 /**
  * @param {{values: Record<string, unknown>, positionals: string[]}} parsed
  * @param {object} [deps] - injectable seams for tests
@@ -494,6 +508,13 @@ export async function runShow({ values, positionals = [] }, deps = {}) {
     else style = resolveAutoStyle(docPath, content, autoOpts);
     // 0.6.31: the same code as `mdv pdf` / `mdv style` (a broken state.json is STATE_INVALID)
     if (style.error) throw new ShowError(style.code || 'STYLE_NOT_FOUND', style.error);
+    // 0.8.0: nothing goes on screen (or out as a URL to open) in the
+    // built-in look while the project has styles/ to pick from — the same
+    // stop as `mdv pdf`, with the same command and --style as the next step
+    if (style.source === 'undecided' && (values.open || values.popout || values['url-only'])) {
+      const { code, error, next } = styleUndecided('show', path.resolve(positionals[0]), showFlags(values));
+      throw new ShowError(code, error, { file, styleReason: 'undecided', styleCandidates: style.candidates || [], styles: (deps.styleChoices || styleChoices)(), next });
+    }
 
     const relPath = path.relative(server.root, docPath).split(path.sep).join('/');
     let watchReason = null;

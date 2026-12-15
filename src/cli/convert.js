@@ -23,7 +23,7 @@ import { findPreset, listPresets, looksLikePresetName, presetDirs, styleChoices 
 import { checkSameProject, projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
 import { rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
 import { loadConfig } from './config.js';
-import { UsageError } from './errors.js';
+import { styleUndecided, UsageError } from './errors.js';
 
 // 0.7.5: the PDF service (and the Marp renderer it brings) loads only when a
 // PDF is made, not on every `mdv` command that imports this module.
@@ -351,7 +351,15 @@ export async function runConvert({ values, positionals = [] }, { auto = false, h
       return styleFailure(values.json, 'OUTSIDE_PROJECT', `pdf-options outside the project (nothing was written): ${values['pdf-options']}`, { input: abs });
     }
     const picked = await pdfStyleFor(abs, values.style || values.css);
-    if (!picked.ok) return styleFailure(values.json, picked.code, picked.error, { input: abs, ...picked.extra });
+    if (!picked.ok) {
+      // 0.8.0: undecided names the next command (the same answer as mdv show)
+      if (picked.code === 'STYLE_UNDECIDED') {
+        const flags = [...(values.output ? ['-o', values.output] : []), ...(values['pdf-options'] ? ['--pdf-options', values['pdf-options']] : [])];
+        const { error, next } = styleUndecided('pdf', abs, flags);
+        return styleFailure(values.json, picked.code, error, { input: abs, ...picked.extra, next });
+      }
+      return styleFailure(values.json, picked.code, picked.error, { input: abs, ...picked.extra });
+    }
     styleArg = picked.css || undefined;
     pdfOptionsPath = values['pdf-options'] || picked.pdfOptions || undefined;
     if (picked.slides) slideCss = picked.css;
@@ -568,7 +576,8 @@ a document wears no slide style. Otherwise styleIgnored says why (not-slide-styl
 --json prints one line on stdout:
   {ok,input,output,style,pdfOptions,styleName,styleReason,effective?,styleIgnored?,bytes,pages,fresh}
   styleReason = option | front-matter | remembered | mdv.config.json | default
-  errors: {ok:false,code,error,styles?}
+  errors: {ok:false,code,error,styles?} (STYLE_UNDECIDED also: styleCandidates, next =
+  the same command with --style <style>)
   fresh:false = this run did not write the PDF (an old file is still there).
 
 Examples:
