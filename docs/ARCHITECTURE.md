@@ -78,7 +78,7 @@ For refactor history/rationale (why things are split the way they are), see
 | `src/utils/html.js` | `escapeHtml()` — 5-entity HTML escaping, SSOT (replaced 3 drifted implementations). |
 | `src/utils/atomicWrite.js` | `atomicWrite()` (temp file + `O_EXCL` + rename, EXDEV fallback, permission-preserving) and `sweepStaleTemps()` (best-effort cleanup of crash-orphaned temp files on server start). |
 | `src/utils/path.js` | `validatePath()`, `validatePathReal()` (symlink-aware), `getRelativePath()`, `resolveWithinRoot()` (the one-call helper route handlers should use). |
-| `src/utils/ignorePatterns.js` | `IGNORED_NAMES`/`isIgnoredName()` (tree.js, single directory level) and `CHOKIDAR_IGNORED` (watcher.js, recursive regex list) — kept in one file so tree display and file watching never drift on what's hidden. |
+| `src/utils/ignorePatterns.js` | `IGNORED_NAMES`/`isIgnoredName()` (tree.js, single directory level) and `ignoredBelow(root)` (watcher.js: the same names applied to each name below the root) — one list, so tree display and file watching never drift on what's hidden. |
 | `src/utils/fileTypes.js` | Extension → `{ type, icon, lang, binary }` classification table. |
 | `src/utils/lineMath.js` | Line ↔ string-index conversion (BOM/CRLF/CR-aware), used by the marpNote note-rewriter to translate slide/note positions to byte offsets. |
 | `src/utils/version.js` | `getVersion()` — reads `package.json` once, cached. |
@@ -274,7 +274,7 @@ presenter → main:  request-slides, goto, edit-note, find-saver
 |---|---|---|
 | Error codes / HTTP status / envelope shape | `src/utils/errors.js` | Mirrored client-side (names only) in `src/static/lib/errorCodes.js` — keep both in sync when adding/renaming a code. |
 | Cross-module constants (port, depth, size caps, debounce ms) | `src/config/constants.js` | Import, don't re-literal. |
-| Ignored files/dirs | `src/utils/ignorePatterns.js` | `isIgnoredName()` (tree) + `CHOKIDAR_IGNORED` (watcher) — two exports, one file, so tree display and watch behavior can't drift. |
+| Ignored files/dirs | `src/utils/ignorePatterns.js` | `isIgnoredName()` (tree) + `ignoredBelow(root)` (watcher, built on `isIgnoredName`) — one list, so tree display and watch behavior can't drift. |
 | HTML escaping | `src/utils/html.js` | Replaced 3 previously-drifted implementations. |
 | ETag format | `src/utils/etag.js` | `sha256:<hex>`. |
 | Origin/Host (CSRF) rule | `src/api/middleware/originGuard.js` | `marpNote/guards.js` re-exports from here rather than redefining. |

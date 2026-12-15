@@ -16,7 +16,7 @@ import {
 import { renderFile } from './rendering/index.js';
 import { makeEtag } from './utils/etag.js';
 import { getFileType } from './utils/fileTypes.js';
-import { CHOKIDAR_IGNORED } from './utils/ignorePatterns.js';
+import { ignoredBelow } from './utils/ignorePatterns.js';
 import { broadcastTreeUpdate as sendTreeUpdate } from './websocket.js';
 
 const TREE_CHANGE_EVENTS = ['add', 'unlink', 'addDir', 'unlinkDir'];
@@ -46,7 +46,7 @@ export function setupWatcher(rootDir, wss, options = {}) {
     p === homeLibrary || (stats !== undefined && !stats.isFile() && !stats.isDirectory());
 
   const watcher = chokidar.watch(rootDir, {
-    ignored: [...CHOKIDAR_IGNORED, skipUnwatchable],
+    ignored: [ignoredBelow(rootDir), skipUnwatchable],
     persistent: true,
     ignoreInitial: true,
     depth,
