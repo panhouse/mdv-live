@@ -54,8 +54,9 @@ export const PresentView = {
 
     /**
      * 0.8.1: no document to show any more. Draw the one sentence first, then
-     * ask the browser to close the window — a window a script or `--app`
-     * opened closes; one it refuses keeps the sentence.
+     * ask the browser to close the window (a script-opened popup and a
+     * Chromium `--app` window closed in testing); a refused one keeps the
+     * sentence.
      * @param {'closed'|'notOpened'} reason
      */
     end(reason) {
