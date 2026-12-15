@@ -152,6 +152,22 @@ export function setupWatcher(rootDir, wss, options = {}) {
     const seq = isTrackable(relativePath) ? claimEventSeq(relativePath) : undefined;
     const relativeDir = path.dirname(relativePath);
 
+    // 0.7.5: a file no window has open is not rendered — the result had no
+    // receiver, and a big md or a rewritten binary cost memory and CPU on
+    // every save. The badge feed and the journal still get the raw text.
+    const watched = wss.isWatched ? wss.isWatched(relativePath) : true;
+    if (!watched) {
+      if (seq === undefined) return; // not trackable: nothing else uses it
+      try {
+        const raw = await fs.readFile(filePath, 'utf-8');
+        if (journal) journal.record(relativePath, raw);
+        scheduleFilesChanged({ path: relativePath, etag: makeEtag(raw), kind: 'changed' }, seq);
+      } catch (err) {
+        console.error(`Error reading ${relativePath}:`, err);
+      }
+      return;
+    }
+
     try {
       const rendered = await renderFile(filePath, relativeDir === '.' ? '' : relativeDir, { rootDir });
 
