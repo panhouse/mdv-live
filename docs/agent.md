@@ -11,7 +11,6 @@ mdv（npm の `mdv-live`）は、エージェントが書いた Markdown を、�
 - サーバーの起動・ポートは `mdv show` が決める。自分で `mdv <フォルダ>` を起こさない。動いているサーバーを止めない（`mdv -k` を打たない）。例外：Codex など枠（サンドボックス）の中の AI はサーバーを起こせない（`SERVER_START_DENIED`）＝枠の外で `mdv <案件フォルダ> --no-browser` を立ててから（枠の外で打つ許可を人に求めるか、人に打ってもらう）`mdv show` を使う。
 - 人に CSS を書かせない。スタイルを決めるのはエージェントの `mdv style` だけ。
 - mdv のコマンドは md を書き換えない（書くのは案件の `.mdv/state.json`・`mdv.config.json`・スタイルの置き場と、`mdv pdf` の PDF だけ）。md を直すのは人に頼まれた時だけで、直す前に何を変えるかを伝える。`.mdv/state.json`・`mdv.config.json`・`styles.json` は消さない。
-- 入っているかは `mdv --version`（0.7.0 以上）。無い・古い時は `npm install -g mdv-live@latest`。
 
 ## 見せる順（毎回この順。先に `--open` を打たない＝素の見た目が相手の画面に出る）
 
