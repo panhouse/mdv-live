@@ -5,9 +5,10 @@
  * (This matches the CLI's pre-existing behavior — `mdv -l`/`mdv -k` were
  * already Unix-only before this extraction; that constraint is unchanged.)
  *
- * The child-process `exec` function (and, for killServers, the `kill`
- * function) are injectable so tests can supply fake lsof/ps/kill behavior
- * instead of touching real processes on the machine running the tests.
+ * The child-process `exec` function, the /api/info question (`getInfo`) and,
+ * for killServers, the `kill` function are injectable so tests can supply
+ * fake lsof/ps/info/kill behavior instead of touching real processes on the
+ * machine running the tests.
  */
 
 import { execSync } from 'node:child_process';
@@ -16,23 +17,30 @@ import { execSync } from 'node:child_process';
  * @typedef {{pid: string, port: string, command: string}} MdvProcessInfo
  */
 
+/** How long one server gets to answer GET /api/info. */
+const INFO_TIMEOUT_MS = 2000;
+
 /**
- * Whether the server listening at `host:port` answers GET /api/info the way
- * an mdv server does (its folder and its server id — src/server.js).
+ * GET http://host:port/api/info with node's own fetch (0.7.4: no curl — a
+ * machine without it could not stop its real mdv). Null when it does not
+ * answer with JSON in time.
  *
- * @param {string} host - URL host to ask (`127.0.0.1`, `[::1]`, `localhost`)
+ * @param {string} host - URL host (`127.0.0.1`, `[::1]`, `localhost`)
  * @param {string} port
- * @param {(command: string, options: object) => string} exec
- * @returns {boolean}
+ * @returns {Promise<object|null>}
  */
-function answersAsMdv(host, port, exec) {
+export async function fetchInfo(host, port) {
   try {
-    const body = exec(`curl -s --max-time 2 http://${host}:${port}/api/info 2>/dev/null || true`, { encoding: 'utf-8' });
-    const info = JSON.parse(body);
-    return !!info && typeof info.rootPath === 'string' && typeof info.serverId === 'string';
+    const res = await fetch(`http://${host}:${port}/api/info`, { signal: AbortSignal.timeout(INFO_TIMEOUT_MS) });
+    return await res.json();
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** Whether an /api/info answer is an mdv server's (its folder and server id — src/server.js). */
+function isMdvInfo(info) {
+  return !!info && typeof info.rootPath === 'string' && typeof info.serverId === 'string';
 }
 
 /**
@@ -55,9 +63,10 @@ function loopbackListen(name) {
  * `lsof`/`ps`.
  *
  * @param {(command: string, options: object) => string} [exec] - Injectable in place of node:child_process's execSync.
- * @returns {MdvProcessInfo[]}
+ * @param {(host: string, port: string) => Promise<object|null>} [getInfo] - Injectable in place of fetchInfo.
+ * @returns {Promise<MdvProcessInfo[]>}
  */
-export function getMdvProcesses(exec = execSync) {
+export async function getMdvProcesses(exec = execSync, getInfo = fetchInfo) {
   try {
     const result = exec('lsof -i -P -n 2>/dev/null || true', { encoding: 'utf-8' });
     const processes = [];
@@ -73,7 +82,7 @@ export function getMdvProcesses(exec = execSync) {
       // 0.7.4: an mdv server is what answers as one where it listens — the
       // letters "mdv" in a command line (a folder named mdv-tools) are not.
       const listen = loopbackListen(parts[8] || '');
-      if (!listen || !answersAsMdv(listen.host, listen.port, exec)) continue;
+      if (!listen || !isMdvInfo(await getInfo(listen.host, listen.port))) continue;
       const { port } = listen;
 
       try {
@@ -95,10 +104,11 @@ export function getMdvProcesses(exec = execSync) {
  * List running MDV servers to console.
  *
  * @param {(command: string, options: object) => string} [exec]
- * @returns {number} Exit code (0 = success)
+ * @param {(host: string, port: string) => Promise<object|null>} [getInfo]
+ * @returns {Promise<number>} Exit code (0 = success)
  */
-export function listServers(exec = execSync) {
-  const processes = getMdvProcesses(exec);
+export async function listServers(exec = execSync, getInfo = fetchInfo) {
+  const processes = await getMdvProcesses(exec, getInfo);
 
   if (processes.length === 0) {
     console.log('稼働中のMDVサーバーはありません');
@@ -127,9 +137,10 @@ export function listServers(exec = execSync) {
  * @param {object} [deps]
  * @param {(command: string, options: object) => string} [deps.exec] - Injectable in place of execSync.
  * @param {(pid: number|string) => void} [deps.kill] - Injectable in place of process.kill.
- * @returns {number} Exit code (0 = success, 1 = error)
+ * @param {(host: string, port: string) => Promise<object|null>} [deps.getInfo] - Injectable in place of fetchInfo.
+ * @returns {Promise<number>} Exit code (0 = success, 1 = error)
  */
-export function killServers(target, killAll, { exec = execSync, kill = process.kill } = {}) {
+export async function killServers(target, killAll, { exec = execSync, kill = process.kill, getInfo = fetchInfo } = {}) {
   if (target) {
     // Kill specific PID
     if (!/^\d+$/.test(target)) {
@@ -138,7 +149,7 @@ export function killServers(target, killAll, { exec = execSync, kill = process.k
     }
     const pid = Number(target);
     // Only stop processes that `mdv -l` would list — never an arbitrary PID.
-    const isMdvServer = getMdvProcesses(exec).some((proc) => Number(proc.pid) === pid);
+    const isMdvServer = (await getMdvProcesses(exec, getInfo)).some((proc) => Number(proc.pid) === pid);
     if (!isMdvServer) {
       console.log(`PID ${pid} はMDVサーバーではないため停止しません（mdv -l で稼働中のサーバーを確認できます）`);
       return 1;
@@ -161,7 +172,7 @@ export function killServers(target, killAll, { exec = execSync, kill = process.k
   }
 
   // Kill all servers
-  const processes = getMdvProcesses(exec);
+  const processes = await getMdvProcesses(exec, getInfo);
 
   if (processes.length === 0) {
     console.log('稼働中のMDVサーバーはありません');

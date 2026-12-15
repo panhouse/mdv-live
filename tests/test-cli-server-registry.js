@@ -9,7 +9,11 @@
  * `exec` (lsof/ps) and `kill` functions are now injectable.
  */
 
-import { describe, it } from 'node:test';
+import { describe, it, before, after } from 'node:test';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import assert from 'node:assert';
 
 import { getMdvProcesses, killServers, listServers } from '../src/cli/serverRegistry.js';
@@ -27,19 +31,33 @@ function mdvAnswer(command) {
   return command.includes('/api/info') ? MDV_INFO : 'node /opt/homebrew/bin/mdv';
 }
 
-function withCapturedConsole(fn) {
+/**
+ * The /api/info question, answered by a fake exec (0.7.4: the real one asks
+ * the server over HTTP — see the "without curl" test at the end).
+ */
+function infoVia(exec) {
+  return async (host, port) => {
+    try {
+      return JSON.parse(exec(`GET http://${host}:${port}/api/info`));
+    } catch {
+      return null;
+    }
+  };
+}
+
+async function withCapturedConsole(fn) {
   const originalLog = console.log;
   const lines = [];
   console.log = (...args) => lines.push(args.join(' '));
   try {
-    fn(lines);
+    await fn(lines);
   } finally {
     console.log = originalLog;
   }
 }
 
 describe('cli/serverRegistry: getMdvProcesses', () => {
-  it('parses lsof output and filters to mdv-command processes via ps', () => {
+  it('parses lsof output and filters to mdv-command processes via ps', async () => {
     const lsofOutput = [
       lsofLine(1111, 8642),
       lsofLine(2222, 3000),
@@ -54,48 +72,48 @@ describe('cli/serverRegistry: getMdvProcesses', () => {
       throw new Error(`unexpected exec call: ${command}`);
     }
 
-    const processes = getMdvProcesses(fakeExec);
+    const processes = await getMdvProcesses(fakeExec, infoVia(fakeExec));
     assert.strictEqual(processes.length, 1);
     assert.strictEqual(processes[0].pid, '1111');
     assert.strictEqual(processes[0].port, '8642');
     assert.match(processes[0].command, /mdv/);
   });
 
-  it('returns an empty array when exec throws', () => {
-    const processes = getMdvProcesses(() => {
+  it('returns an empty array when exec throws', async () => {
+    const processes = await getMdvProcesses(() => {
       throw new Error('lsof not found');
     });
     assert.deepStrictEqual(processes, []);
   });
 
-  it('returns an empty array when no lsof line is mdv-related', () => {
+  it('returns an empty array when no lsof line is mdv-related', async () => {
     function fakeExec(command) {
       if (command.startsWith('lsof')) return lsofLine(3333, 9999);
       return 'node /usr/bin/some-other-server';
     }
-    assert.deepStrictEqual(getMdvProcesses(fakeExec), []);
+    assert.deepStrictEqual(await getMdvProcesses(fakeExec, infoVia(fakeExec)), []);
   });
 });
 
 describe('cli/serverRegistry: listServers', () => {
-  it('prints "no servers" and returns 0 when none are running', () => {
+  it('prints "no servers" and returns 0 when none are running', async () => {
     let printed;
-    withCapturedConsole((lines) => {
-      const code = listServers(() => '');
+    await withCapturedConsole(async (lines) => {
+      const code = await listServers(() => '');
       printed = lines.join('\n');
       assert.strictEqual(code, 0);
     });
     assert.match(printed, /稼働中のMDVサーバーはありません/);
   });
 
-  it('lists running servers and returns 0', () => {
+  it('lists running servers and returns 0', async () => {
     function fakeExec(command) {
       if (command.startsWith('lsof')) return lsofLine(4242, 8642);
       return mdvAnswer(command);
     }
     let printed;
-    withCapturedConsole((lines) => {
-      const code = listServers(fakeExec);
+    await withCapturedConsole(async (lines) => {
+      const code = await listServers(fakeExec, infoVia(fakeExec));
       printed = lines.join('\n');
       assert.strictEqual(code, 0);
     });
@@ -115,30 +133,30 @@ describe('cli/serverRegistry: killServers', () => {
     };
   }
 
-  it('kill happy path: target PID is a listed mdv server, kill() succeeds -> exit 0', () => {
+  it('kill happy path: target PID is a listed mdv server, kill() succeeds -> exit 0', async () => {
     let killedWith;
-    const code = killServers('555', false, {
-      exec: mdvServersExec(555),
+    const code = await killServers('555', false, {
+      exec: mdvServersExec(555), getInfo: infoVia(mdvServersExec(555)),
       kill: (pid) => { killedWith = pid; },
     });
     assert.strictEqual(code, 0);
     assert.strictEqual(killedWith, 555);
   });
 
-  it('kill not-found path: target PID is a listed mdv server, kill() throws (no such process) -> exit 1', () => {
-    const code = killServers('999', false, {
-      exec: mdvServersExec(999),
+  it('kill not-found path: target PID is a listed mdv server, kill() throws (no such process) -> exit 1', async () => {
+    const code = await killServers('999', false, {
+      exec: mdvServersExec(999), getInfo: infoVia(mdvServersExec(999)),
       kill: () => { throw Object.assign(new Error('no such process'), { code: 'ESRCH' }); },
     });
     assert.strictEqual(code, 1);
   });
 
-  it('refuses a target PID that is not an mdv server (not in `mdv -l`) without calling kill()', () => {
+  it('refuses a target PID that is not an mdv server (not in `mdv -l`) without calling kill()', async () => {
     let called = false;
     let printed;
-    withCapturedConsole((lines) => {
-      const code = killServers('777', false, {
-        exec: mdvServersExec(555, 556),
+    await withCapturedConsole(async (lines) => {
+      const code = await killServers('777', false, {
+        exec: mdvServersExec(555, 556), getInfo: infoVia(mdvServersExec(555, 556)),
         kill: () => { called = true; },
       });
       printed = lines.join('\n');
@@ -149,9 +167,9 @@ describe('cli/serverRegistry: killServers', () => {
     assert.match(printed, /MDVサーバーではない/);
   });
 
-  it('refuses a target PID when no mdv server is running without calling kill()', () => {
+  it('refuses a target PID when no mdv server is running without calling kill()', async () => {
     let called = false;
-    const code = killServers('555', false, {
+    const code = await killServers('555', false, {
       exec: () => '',
       kill: () => { called = true; },
     });
@@ -159,34 +177,36 @@ describe('cli/serverRegistry: killServers', () => {
     assert.strictEqual(called, false);
   });
 
-  it('refuses a target PID that listens but whose command is not mdv without calling kill()', () => {
+  it('refuses a target PID that listens but whose command is not mdv without calling kill()', async () => {
     let called = false;
-    const code = killServers('2222', false, {
-      exec: (command) => {
-        if (command.startsWith('lsof')) return lsofLine(2222, 3000);
-        return 'node some-other-unrelated-process';
-      },
+    const otherExec = (command) => {
+      if (command.startsWith('lsof')) return lsofLine(2222, 3000);
+      return 'node some-other-unrelated-process';
+    };
+    const code = await killServers('2222', false, {
+      exec: otherExec,
+      getInfo: infoVia(otherExec),
       kill: () => { called = true; },
     });
     assert.strictEqual(code, 1);
     assert.strictEqual(called, false);
   });
 
-  it('rejects a non-numeric target PID without calling kill()', () => {
+  it('rejects a non-numeric target PID without calling kill()', async () => {
     let called = false;
-    const code = killServers('not-a-pid', false, { kill: () => { called = true; } });
+    const code = await killServers('not-a-pid', false, { kill: () => { called = true; } });
     assert.strictEqual(code, 1);
     assert.strictEqual(called, false);
   });
 
-  it('requires -a to kill all servers when no target is given', () => {
-    const code = killServers(null, false, { kill: () => { throw new Error('should not be called'); } });
+  it('requires -a to kill all servers when no target is given', async () => {
+    const code = await killServers(null, false, { kill: () => { throw new Error('should not be called'); } });
     assert.strictEqual(code, 1);
   });
 
-  it('kill -a with no running servers returns 0 without calling kill()', () => {
+  it('kill -a with no running servers returns 0 without calling kill()', async () => {
     let called = false;
-    const code = killServers(null, true, {
+    const code = await killServers(null, true, {
       exec: () => '',
       kill: () => { called = true; },
     });
@@ -194,7 +214,7 @@ describe('cli/serverRegistry: killServers', () => {
     assert.strictEqual(called, false);
   });
 
-  it('kill -a kills every discovered process and returns 0 when all succeed', () => {
+  it('kill -a kills every discovered process and returns 0 when all succeed', async () => {
     function fakeExec(command) {
       if (command.startsWith('lsof')) {
         return [lsofLine(111, 8642), lsofLine(222, 8643)].join('\n');
@@ -202,23 +222,23 @@ describe('cli/serverRegistry: killServers', () => {
       return mdvAnswer(command);
     }
     const killedPids = [];
-    const code = killServers(null, true, {
-      exec: fakeExec,
+    const code = await killServers(null, true, {
+      exec: fakeExec, getInfo: infoVia(fakeExec),
       kill: (pid) => killedPids.push(pid),
     });
     assert.strictEqual(code, 0);
     assert.deepStrictEqual(killedPids.sort(), ['111', '222'].sort());
   });
 
-  it('kill -a returns 1 when at least one kill() fails', () => {
+  it('kill -a returns 1 when at least one kill() fails', async () => {
     function fakeExec(command) {
       if (command.startsWith('lsof')) {
         return [lsofLine(111, 8642), lsofLine(222, 8643)].join('\n');
       }
       return mdvAnswer(command);
     }
-    const code = killServers(null, true, {
-      exec: fakeExec,
+    const code = await killServers(null, true, {
+      exec: fakeExec, getInfo: infoVia(fakeExec),
       kill: (pid) => {
         if (pid === '222') throw new Error('no such process');
       },
@@ -243,27 +263,27 @@ describe('cli/serverRegistry: a node whose command line contains mdv is not stop
     throw new Error(`unexpected exec call: ${command}`);
   }
 
-  it('-k -a stops only the real mdv server', () => {
+  it('-k -a stops only the real mdv server', async () => {
     const killed = [];
-    withCapturedConsole(() => {
-      killServers(null, true, { exec: fakeExec, kill: (pid) => killed.push(String(pid)) });
+    await withCapturedConsole(async () => {
+      await killServers(null, true, { exec: fakeExec, getInfo: infoVia(fakeExec), kill: (pid) => killed.push(String(pid)) });
     });
     assert.deepStrictEqual(killed, ['2222']);
   });
 
-  it('-k <the other node> is refused without calling kill()', () => {
+  it('-k <the other node> is refused without calling kill()', async () => {
     let called = false;
-    withCapturedConsole(() => {
-      const code = killServers('1111', false, { exec: fakeExec, kill: () => { called = true; } });
+    await withCapturedConsole(async () => {
+      const code = await killServers('1111', false, { exec: fakeExec, getInfo: infoVia(fakeExec), kill: () => { called = true; } });
       assert.strictEqual(code, 1);
     });
     assert.strictEqual(called, false);
   });
 
-  it('-l does not list the other node', () => {
+  it('-l does not list the other node', async () => {
     let printed;
-    withCapturedConsole((lines) => {
-      listServers(fakeExec);
+    await withCapturedConsole(async (lines) => {
+      await listServers(fakeExec, infoVia(fakeExec));
       printed = lines.join('\n');
     });
     assert.match(printed, /2222/);
@@ -296,15 +316,71 @@ describe('cli/serverRegistry: only loopback / all-address listeners, asked where
     return 'node /opt/homebrew/bin/mdv';
   }
 
-  it('-k -a stops the loopback and all-address servers, not the LAN one', () => {
+  it('-k -a stops the loopback and all-address servers, not the LAN one', async () => {
     asked.length = 0;
     const killed = [];
-    withCapturedConsole(() => {
-      killServers(null, true, { exec: fakeExec, kill: (pid) => killed.push(String(pid)) });
+    await withCapturedConsole(async () => {
+      await killServers(null, true, { exec: fakeExec, getInfo: infoVia(fakeExec), kill: (pid) => killed.push(String(pid)) });
     });
     assert.deepStrictEqual(killed.sort(), ['4444', '5555', '6666']);
     assert.ok(asked.some((c) => c.includes('127.0.0.1:8643/')), asked.join('\n'));
     assert.ok(asked.some((c) => c.includes('[::1]:8644/')), asked.join('\n'));
     assert.ok(!asked.some((c) => c.includes('192.168.1.5')), asked.join('\n'));
+  });
+});
+
+// 0.7.4 (Astra): the /api/info question needs no curl — a machine without
+// it could no longer stop its real mdv. Here a real server runs in a child
+// process and every shell command but lsof/ps fails (no curl).
+describe('cli/serverRegistry: a real mdv is found without curl', () => {
+  let dir;
+  let child;
+  let port;
+
+  before(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-test-nocurl-'));
+    const serverUrl = new URL('../src/server.js', import.meta.url).href;
+    const script = `
+      import { createMdvServer } from ${JSON.stringify(serverUrl)};
+      const s = createMdvServer({ rootDir: process.argv[1], port: 0 });
+      s.server.once('listening', () => console.log('PORT=' + s.server.address().port));
+      await s.start();
+    `;
+    child = spawn(process.execPath, ['--input-type=module', '-e', script, dir], { stdio: ['ignore', 'pipe', 'inherit'] });
+    port = await new Promise((resolve, reject) => {
+      let out = '';
+      child.stdout.on('data', (d) => {
+        out += d;
+        const m = /PORT=(\d+)/.exec(out);
+        if (m) resolve(m[1]);
+      });
+      child.once('exit', (code) => reject(new Error(`server exited ${code}`)));
+    });
+  });
+
+  after(async () => {
+    if (child && child.exitCode === null) child.kill();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it('-k -a stops it (kill is a stub here)', async () => {
+    const exec = (command) => {
+      if (command.startsWith('lsof')) return lsofLine(child.pid, port);
+      if (command.startsWith('ps ')) return 'node /opt/homebrew/bin/mdv';
+      throw new Error(`command not found: ${command.split(' ')[0]}`);
+    };
+    const killed = [];
+    await new Promise((r) => setTimeout(r, 0));
+    let code;
+    const lines = [];
+    const originalLog = console.log;
+    console.log = (...args) => lines.push(args.join(' '));
+    try {
+      code = await killServers(null, true, { exec, kill: (pid) => killed.push(String(pid)) });
+    } finally {
+      console.log = originalLog;
+    }
+    assert.deepStrictEqual(killed, [String(child.pid)], lines.join('\n'));
+    assert.strictEqual(code, 0);
   });
 });
