@@ -171,3 +171,35 @@ describe('A3: text is never saved over an existing binary file', () => {
     }
   });
 });
+
+// Astra's review of A3: a file the server may write but not read (chmod
+// 200) could not be saved at all (500 READ_FAILED from the NUL check). When
+// the bytes cannot be read, the name's type alone decides.
+describe('A3: a write-only file is judged by its name', () => {
+  const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+  let ctx;
+  before(async () => {
+    ctx = await startTestServer({ files: { 'w.md': 'old\n', 'w.pdf': Buffer.from('%PDF-1.4\n') } });
+    await fs.chmod(path.join(ctx.rootDir, 'w.md'), 0o200);
+    await fs.chmod(path.join(ctx.rootDir, 'w.pdf'), 0o200);
+  });
+  after(async () => {
+    await fs.chmod(path.join(ctx.rootDir, 'w.md'), 0o644).catch(() => {});
+    await fs.chmod(path.join(ctx.rootDir, 'w.pdf'), 0o644).catch(() => {});
+    await ctx.stop();
+  });
+  const save = (p, content) => fetch(`${ctx.baseUrl}/api/file`, {
+    method: 'POST',
+    headers: JSON_SAME_ORIGIN,
+    body: JSON.stringify({ path: p, content }),
+  });
+
+  it('a write-only .md is saved; a write-only .pdf is refused', { skip: isRoot ? 'running as root' : false }, async () => {
+    const md = await save('w.md', 'new\n');
+    assert.strictEqual(md.status, 200, JSON.stringify(await md.json()));
+    const pdf = await save('w.pdf', 'text');
+    assert.strictEqual((await pdf.json()).code, 'NOT_TEXT_FILE');
+    await fs.chmod(path.join(ctx.rootDir, 'w.md'), 0o644);
+    assert.strictEqual(await fs.readFile(path.join(ctx.rootDir, 'w.md'), 'utf-8'), 'new\n');
+  });
+});

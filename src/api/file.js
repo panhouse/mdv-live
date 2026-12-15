@@ -48,14 +48,22 @@ async function pathExists(fullPath) {
 /**
  * Whether an existing file is binary: its type says so (PDF, Office,
  * images...) or its first bytes hold a NUL (a type the table does not know,
- * e.g. a database). 0.7.4: a text save used to replace such a file.
+ * e.g. a database). 0.7.4: a text save used to replace such a file. When
+ * the bytes cannot be read (write-only), the type alone decides.
  * @param {string} fullPath - Absolute path of an existing file
  * @param {string} relativePath - Path as named by the client (for the type)
  * @returns {Promise<boolean>}
  */
 async function isBinaryFile(fullPath, relativePath) {
   if (getFileType(relativePath).binary) return true;
-  const handle = await fs.open(fullPath, 'r');
+  let handle;
+  try {
+    handle = await fs.open(fullPath, 'r');
+  } catch (err) {
+    // a file we may write but not read (chmod 200): the name decides
+    if (err.code === 'EACCES' || err.code === 'EPERM') return false;
+    throw err;
+  }
   try {
     const buf = Buffer.alloc(BINARY_SNIFF_BYTES);
     const { bytesRead } = await handle.read(buf, 0, buf.length, 0);
