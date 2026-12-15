@@ -12,6 +12,11 @@
  *     without --popout, and ok:true is the one success sign.
  *     Red without the fix: --open with the path is HEADING_AMBIGUOUS again
  *     (the dead end), --url-only without --popout is a usage error.
+ * C6  `mdv style <folder> <style>` writes the folder's default in a git
+ *     repository (or a plain folder) anywhere, not only under ~/projects —
+ *     never home itself, above it, or ~/projects itself.
+ *     Red without the fix: OUTSIDE_PROJECT outside ~/projects (an npm user
+ *     had to choose a style file by file).
  */
 
 import { after, before, describe, it } from 'node:test';
@@ -23,6 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { buildUrl, runShow } from '../src/cli/show.js';
+import { runStyle } from '../src/cli/style.js';
 
 const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'mdv.js');
 
@@ -188,5 +194,72 @@ describe('C3 the same heading and URL-only form in every mode', () => {
       assert.strictEqual(typeof r.out.url, 'string');
       assert.strictEqual(typeof r.out.shown, 'boolean');
     }
+  });
+});
+
+describe('C6 a folder default in a git repository or a plain folder, outside ~/projects', () => {
+  let home;
+  let presets;
+  const exists = (p) => fs.access(p).then(() => true, () => false);
+
+  before(async () => {
+    home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-c6-')));
+    presets = path.join(home, 'presets');
+    await fs.mkdir(presets);
+    await fs.writeFile(path.join(presets, 'minutes.css'), 'h1{color:green}');
+    await fs.mkdir(path.join(home, 'work', 'repo', '.git'), { recursive: true });
+    await fs.mkdir(path.join(home, 'work', 'repo', 'docs', 'sub'), { recursive: true });
+    await fs.writeFile(path.join(home, 'work', 'repo', 'docs', 'sub', 'a.md'), '# a\n');
+    await fs.mkdir(path.join(home, 'plain'), { recursive: true });
+    await fs.mkdir(path.join(home, 'projects'), { recursive: true });
+  });
+  after(async () => { await fs.rm(home, { recursive: true, force: true }); });
+
+  async function style(positionals) {
+    const lines = [];
+    const old = process.env.MDV_STYLES_DIR;
+    process.env.MDV_STYLES_DIR = presets;
+    try {
+      const code = await runStyle({ values: { json: true }, positionals }, { write: (l) => lines.push(l), home });
+      return { code, out: JSON.parse(lines[0]) };
+    } finally {
+      if (old === undefined) delete process.env.MDV_STYLES_DIR;
+      else process.env.MDV_STYLES_DIR = old;
+    }
+  }
+
+  it('a folder in a git repository outside ~/projects: written, and the .md below it gets that style', async () => {
+    const docs = path.join(home, 'work', 'repo', 'docs');
+    const r = await style([docs, 'minutes']);
+    assert.strictEqual(r.code, 0, JSON.stringify(r.out));
+    assert.strictEqual(r.out.effective, true);
+    assert.deepStrictEqual(JSON.parse(await fs.readFile(path.join(docs, 'mdv.config.json'), 'utf-8')), { css: 'minutes' });
+    const file = await style([path.join(docs, 'sub', 'a.md')]);
+    assert.strictEqual(file.out.style, 'minutes');
+    assert.strictEqual(file.out.styleReason, 'mdv.config.json');
+  });
+
+  it('a plain folder (no git) outside ~/projects: written (the folder itself)', async () => {
+    const r = await style([path.join(home, 'plain'), 'minutes']);
+    assert.strictEqual(r.code, 0, JSON.stringify(r.out));
+    assert.strictEqual(await exists(path.join(home, 'plain', 'mdv.config.json')), true);
+  });
+
+  it('home itself, a folder above it and ~/projects itself: OUTSIDE_PROJECT, nothing written', async () => {
+    for (const dir of [home, path.dirname(home), path.join(home, 'projects')]) {
+      const before = await exists(path.join(dir, 'mdv.config.json'));
+      const r = await style([dir, 'minutes']);
+      assert.strictEqual(r.out.code, 'OUTSIDE_PROJECT', dir);
+      assert.strictEqual(await exists(path.join(dir, 'mdv.config.json')), before);
+    }
+  });
+
+  it('a folder named through a link into a git repository from elsewhere: OUTSIDE_PROJECT', async () => {
+    await fs.mkdir(path.join(home, 'work', 'other', '.git'), { recursive: true });
+    await fs.mkdir(path.join(home, 'work', 'other', 'x'), { recursive: true });
+    await fs.symlink(path.join(home, 'work', 'other', 'x'), path.join(home, 'work', 'repo', 'toOther'));
+    const r = await style([path.join(home, 'work', 'repo', 'toOther'), 'minutes']);
+    assert.strictEqual(r.out.code, 'OUTSIDE_PROJECT');
+    assert.strictEqual(await exists(path.join(home, 'work', 'other', 'x', 'mdv.config.json')), false);
   });
 });

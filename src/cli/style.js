@@ -23,7 +23,7 @@
  *
  * Writes: .mdv/state.json via rememberStyle/forgetStyle, mdv.config.json
  * via src/cli/config.js updateConfig (other keys kept, broken file never
- * overwritten), only inside a project folder under ~/projects. The .md is
+ * overwritten), only inside a project folder (folderInProject). The .md is
  * never written.
  */
 
@@ -33,7 +33,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { isMarp } from '../rendering/marpDetect.js';
-import { checkSameProject, projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
+import { checkSameProject, findProject, projectRoot, resolveAutoStyle } from '../styles/autoStyle.js';
 import { checkStateFile, forgetStyle, rememberAndResolve, resolveStyleOption } from '../styles/rememberStyle.js';
 import { findPreset, pairedPdfOptions, presetDirs, styleChoices } from '../styles/presetDirs.js';
 import { atomicWrite } from '../utils/atomicWrite.js';
@@ -73,7 +73,8 @@ Usage: mdv style <file.md> [--json]                  The style this file gets no
            A Marp deck wears only a slide style, a document no slide style
            (else effective:false, styleIgnored:"not-slide-style" | "slide-style").
   folder   written to <folder>/mdv.config.json "css" (other keys kept): the
-           default for every .md below it. Only inside a project under ~/projects.
+           default for every .md below it, up to the project (~/projects/<x>, else
+           the git root, else that folder). Not home itself or above it.
   --json   one JSON line:
            {ok,file|folder,style,label,css,pdfOptions,styleReason,effective?,styleIgnored?,slides?,note?,styleCandidates?,styles?}
            styleReason = front-matter | remembered | mdv.config.json | default | undecided
@@ -131,21 +132,31 @@ const under = (root, p) => {
 };
 
 /**
- * A folder whose mdv.config.json `mdv style` may write: really (realpath)
- * inside a project folder under ~/projects, named by a path in that same
- * project — not ~/projects itself, not elsewhere, not a link into another
- * project (from a project or from outside).
+ * A folder whose mdv.config.json `mdv style` may write, named by a path in
+ * the same project as its real (realpath) folder — never a link into
+ * another project (from a project or from outside):
+ *   - under ~/projects: inside one project folder (not ~/projects itself);
+ *   - 0.8.0, elsewhere: a folder in a git repository (up to its root), or a
+ *     plain folder itself — an npm user's project is not under ~/projects.
+ *     Never home itself, a folder above it, or the filesystem root.
  */
 export function folderInProject(dir, home = os.homedir()) {
   const projects = path.resolve(home, 'projects').normalize('NFC');
   const realProjects = realpathOr(projects);
-  const real = under(realProjects, realpathOr(dir));
-  if (!real) return false;
+  const realDir = realpathOr(dir);
   // 0.6.40: ~/projects itself may be a link — a path already resolved is
   // named under its target (mdv style resolves the folder first)
   const given = path.resolve(dir).normalize('NFC');
+  const homes = [path.resolve(home).normalize('NFC'), realpathOr(home)];
+  for (const p of [given, realDir]) {
+    if (p === path.parse(p).root || [...homes, projects, realProjects].includes(p) || homes.some((h) => under(p, h))) return false;
+  }
+  const real = under(realProjects, realDir);
   const lexical = under(projects, given) || under(realProjects, given);
-  return !!lexical && lexical.split(path.sep)[0] === real.split(path.sep)[0];
+  if (real || lexical) return !!real && !!lexical && lexical.split(path.sep)[0] === real.split(path.sep)[0];
+  const named = findProject(given, home);
+  const actual = findProject(realDir, home);
+  return !actual.bounded || realpathOr(named.root) === actual.root;
 }
 
 /** Name / label / css / pdfOptions / styleReason of a resolveAutoStyle result. */
@@ -294,7 +305,7 @@ async function styleFolder(dir, style, unset, { homeOpt, autoOpts, find, dirs, h
   if (writing) {
     // the path as given AND its real target must be the same project
     if (!folderInProject(given, home) || !folderInProject(dir, home)) {
-      throw new StyleError('OUTSIDE_PROJECT', `not inside a project folder under ~/projects (nothing was written): ${dir}`);
+      throw new StyleError('OUTSIDE_PROJECT', `not a project folder — a folder under ~/projects/<project>, in a git repository, or another folder than your home and those above it, not reached through a link into another project (nothing was written): ${dir}`);
     }
     let link;
     try { link = fs.lstatSync(configFile).isSymbolicLink(); } catch { link = false; }
