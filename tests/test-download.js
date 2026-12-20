@@ -132,7 +132,8 @@ describe('Download API: a read error does not stop the server', () => {
   });
 
   it('a Range request on an unreadable file answers an error and the server still answers', {
-    skip: isRoot ? 'running as root: the file stays readable' : false,
+    skip: isRoot ? 'running as root: the file stays readable'
+      : process.platform === 'win32' ? 'Windows: chmod cannot take the read right away, the file stays readable' : false,
   }, async () => {
     const res = await fetch(`${base}/api/download?path=locked.mp4`, {
       headers: { Range: 'bytes=0-9' },

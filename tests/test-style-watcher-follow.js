@@ -16,6 +16,7 @@ import path from 'node:path';
 import WebSocket from 'ws';
 
 import { startTestServer } from './helpers/server.js';
+import { link } from './helpers/links.js';
 import { runStyle } from '../src/cli/style.js';
 
 const QUIET_MS = 700;
@@ -44,10 +45,6 @@ describe('style watcher follows the CSS the file names now', () => {
         'styles/': null,
       },
     });
-    await fs.symlink('../src/brand.css', path.join(srv.rootDir, 'styles', 'brand.css'));
-    // as in the report: `mdv style linked.md styles/brand.css` (remembered in .mdv/state.json)
-    const code = await runStyle({ values: { json: true }, positionals: [path.join(srv.rootDir, 'linked.md'), path.join(srv.rootDir, 'styles', 'brand.css')] }, { write: () => {} });
-    assert.strictEqual(code, 0);
   });
 
   after(async () => {
@@ -108,7 +105,11 @@ describe('style watcher follows the CSS the file names now', () => {
     await waitFor(w, 1, 'preset made later');
   });
 
-  it('a symlinked CSS in the project: an edit of its target reaches the window', async () => {
+  it('a symlinked CSS in the project: an edit of its target reaches the window', async (t) => {
+    if (!await link(t, '../src/brand.css', path.join(srv.rootDir, 'styles', 'brand.css'))) return;
+    // as in the report: `mdv style linked.md styles/brand.css` (remembered in .mdv/state.json)
+    const code = await runStyle({ values: { json: true }, positionals: [path.join(srv.rootDir, 'linked.md'), path.join(srv.rootDir, 'styles', 'brand.css')] }, { write: () => {} });
+    assert.strictEqual(code, 0);
     const w = await open('linked.md');
     await sleep(QUIET_MS);
     await fs.writeFile(path.join(srv.rootDir, 'src', 'brand.css'), 'h1{color:blue}\n');

@@ -20,6 +20,11 @@ import WebSocket from 'ws';
 
 import { createMdvServer } from '../src/server.js';
 
+// Node on Windows listens on named pipes (\\.\pipe\...) only: a socket file
+// cannot be made in a folder there (listen answers EACCES).
+const NO_SOCKET_FILE = process.platform === 'win32'
+  ? 'Windows: Node cannot make a socket file in a folder (named pipes only)' : false;
+
 describe('watcher — depth 0 still follows the open file, skips sockets', () => {
   let dir;
   let mdv;
@@ -32,8 +37,10 @@ describe('watcher — depth 0 still follows the open file, skips sockets', () =>
     await fs.mkdir(path.join(dir, 'a', 'b', 'c'), { recursive: true });
     await fs.writeFile(path.join(dir, 'a', 'b', 'c', 'deep.md'), '# v1\n');
     // a unix socket in the watched root, like ~/Library/.../SingletonSocket
-    sock = net.createServer().listen(path.join(dir, 's.sock'));
-    await new Promise((r) => sock.once('listening', r));
+    if (!NO_SOCKET_FILE) {
+      sock = net.createServer().listen(path.join(dir, 's.sock'));
+      await new Promise((resolve, reject) => { sock.once('listening', resolve); sock.once('error', reject); });
+    }
     console.error = (...args) => { errors.push(args.join(' ')); };
     mdv = createMdvServer({ rootDir: dir, port: 0, depth: 0 });
     await mdv.start();
@@ -43,7 +50,7 @@ describe('watcher — depth 0 still follows the open file, skips sockets', () =>
   after(async () => {
     console.error = origError;
     await mdv?.stop();
-    await new Promise((r) => sock.close(r));
+    if (sock) await new Promise((r) => sock.close(r));
     await fs.rm(dir, { recursive: true, force: true });
   });
 
@@ -63,7 +70,7 @@ describe('watcher — depth 0 still follows the open file, skips sockets', () =>
     ws.close();
   });
 
-  it('the socket in the root does not make the watcher report an error', () => {
+  it('the socket in the root does not make the watcher report an error', { skip: NO_SOCKET_FILE }, () => {
     assert.deepStrictEqual(errors.filter((e) => e.includes('Watcher error')), []);
   });
 });

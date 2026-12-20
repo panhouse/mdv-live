@@ -34,6 +34,7 @@ import { runShow } from '../src/cli/show.js';
 import { runStyle } from '../src/cli/style.js';
 import { pdfStyleFor } from '../src/cli/convert.js';
 import { extractBlocks, extractHeadings } from '../src/rendering/headings.js';
+import { link } from './helpers/links.js';
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = path.join(REPO, 'bin', 'mdv.js');
@@ -91,7 +92,7 @@ describe('0.6.40 Carbon CLI review', () => {
   }
   function cli(args) {
     const r = spawnSync(process.execPath, [BIN, ...args], {
-      env: { ...process.env, HOME: home, MDV_STYLES_DIR: presets },
+      env: { ...process.env, HOME: home, USERPROFILE: home, MDV_STYLES_DIR: presets }, // USERPROFILE: the home on Windows
       encoding: 'utf-8',
       timeout: 60000,
     });
@@ -137,7 +138,7 @@ describe('0.6.40 Carbon CLI review', () => {
     }
   });
 
-  it('2. a paired pdf-options link into another project, and mdv pdf --pdf-options from another project, are refused', async () => {
+  it('2. a paired pdf-options link into another project, and mdv pdf --pdf-options from another project, are refused', async (t) => {
     const A = path.join(home, 'projects', 'A');
     const B = path.join(home, 'projects', 'B');
     await fs.mkdir(path.join(A, 'styles'), { recursive: true });
@@ -145,7 +146,7 @@ describe('0.6.40 Carbon CLI review', () => {
     await fs.writeFile(path.join(A, 'styles', 'report.css'), 'body{}\n');
     await fs.writeFile(path.join(A, 'doc.md'), '# A\n');
     await fs.writeFile(path.join(B, 'pdf-options.json'), '{"headerTemplate":"B"}');
-    await fs.symlink(path.join(B, 'pdf-options.json'), path.join(A, 'styles', 'pdf-options-report.json'));
+    if (!await link(t, path.join(B, 'pdf-options.json'), path.join(A, 'styles', 'pdf-options-report.json'))) return;
 
     const r = await style([path.join(A, 'doc.md'), path.join(A, 'styles', 'report.css')]);
     assert.strictEqual(r.code, 1);
@@ -161,7 +162,7 @@ describe('0.6.40 Carbon CLI review', () => {
     assert.strictEqual(await exists(out), false);
   });
 
-  it('3. a .md reached through a link from project A into project B: style / show / pdf refuse it', async () => {
+  it('3. a .md reached through a link from project A into project B: style / show / pdf refuse it', async (t) => {
     const A = path.join(home, 'projects', 'A');
     const B = path.join(home, 'projects', 'B');
     await fs.mkdir(A, { recursive: true });
@@ -170,7 +171,7 @@ describe('0.6.40 Carbon CLI review', () => {
     await fs.writeFile(path.join(B, 'mdv.config.json'), '{"css":"styles/b.css"}');
     await fs.writeFile(path.join(B, 'doc.md'), '# 原稿\n');
     await fs.writeFile(path.join(B, 'doc.pdf'), 'EXISTING_B_PDF');
-    await fs.symlink(B, path.join(A, 'link_B'));
+    if (!await link(t, B, path.join(A, 'link_B'))) return;
     const doc = path.join(A, 'link_B', 'doc.md');
 
     const s = await style([doc, 'default']);
@@ -188,13 +189,13 @@ describe('0.6.40 Carbon CLI review', () => {
     assert.strictEqual(await fs.readFile(path.join(B, 'doc.pdf'), 'utf-8'), 'EXISTING_B_PDF');
   });
 
-  it('4. a sub folder under a link into another project: mdv style / mdv pdf --style write nothing there', async () => {
+  it('4. a sub folder under a link into another project: mdv style / mdv pdf --style write nothing there', async (t) => {
     const B = path.join(home, 'projects', 'B');
     await fs.mkdir(path.join(B, 'sub'), { recursive: true });
     await fs.writeFile(path.join(B, 'sub', 'doc.md'), '# B社原稿\n');
-    const link = path.join(dir, 'w', 'B_link');
-    await fs.symlink(B, link);
-    const doc = path.join(link, 'sub', 'doc.md');
+    const viaLink = path.join(dir, 'w', 'B_link');
+    if (!await link(t, B, viaLink)) return;
+    const doc = path.join(viaLink, 'sub', 'doc.md');
 
     const s = await style([doc, 'default']);
     assert.strictEqual(s.out.code, 'OUTSIDE_PROJECT');
@@ -205,12 +206,12 @@ describe('0.6.40 Carbon CLI review', () => {
     assert.strictEqual(await exists(path.join(B, '.mdv')), false);
   });
 
-  it('5. ~/projects is a link: mdv style <folder> works, and show uses the style mdv style chose', async () => {
+  it('5. ~/projects is a link: mdv style <folder> works, and show uses the style mdv style chose', async (t) => {
     const real = path.join(dir, 'w', 'real_projects');
     await fs.rm(path.join(home, 'projects'), { recursive: true });
     await fs.mkdir(path.join(real, 'A', 'sub'), { recursive: true });
     await fs.mkdir(path.join(real, 'A', 'styles'), { recursive: true });
-    await fs.symlink(real, path.join(home, 'projects'));
+    if (!await link(t, real, path.join(home, 'projects'))) return;
     const A = path.join(home, 'projects', 'A');
     await fs.writeFile(path.join(A, 'styles', 'a.css'), 'h1{color:blue}\n');
     await fs.writeFile(path.join(A, 'sub', 'doc.md'), '# 提案\n');

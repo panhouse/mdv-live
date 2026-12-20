@@ -18,7 +18,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const bin = path.join(repoRoot, 'bin', 'mdv.js');
@@ -32,7 +32,8 @@ describe('cli — light commands do not load marp-core', () => {
   function loadsOf(args) {
     const file = path.join(dir, `trace-${args.join('_')}.txt`);
     fs.writeFileSync(file, '');
-    const r = spawnSync(process.execPath, ['--import', hook, bin, ...args], {
+    // --import takes a URL: a bare C:\... path reads as the URL scheme "c:"
+    const r = spawnSync(process.execPath, ['--import', pathToFileURL(hook).href, bin, ...args], {
       // empty PATH: `-l` finds no lsof and asks the default ports'
       // /api/info instead (src/cli/serverRegistry.js) — still no renderer
       env: { ...process.env, MDV_TRACE_FILE: file, PATH: dir },

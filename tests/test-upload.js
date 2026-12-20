@@ -22,6 +22,7 @@ import path from 'node:path';
 
 import { UPLOAD_FILE_SIZE_LIMIT } from '../src/config/constants.js';
 import { startTestServer } from './helpers/server.js';
+import { link } from './helpers/links.js';
 
 describe('POST /api/upload', () => {
   let ctx;
@@ -103,15 +104,10 @@ describe('POST /api/upload', () => {
     assert.strictEqual(data.code, 'ACCESS_DENIED');
   });
 
-  it('rejects a "path" that resolves outside rootDir via a symlink (403 ACCESS_DENIED)', async () => {
+  it('rejects a "path" that resolves outside rootDir via a symlink (403 ACCESS_DENIED)', async (t) => {
     const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-upload-outside-'));
     const linkPath = path.join(ctx.rootDir, 'escape-link');
-    try {
-      await fs.symlink(outside, linkPath);
-    } catch (err) {
-      if (err.code === 'EPERM') return; // skip on platforms without symlink perms
-      throw err;
-    }
+    if (!await link(t, outside, linkPath)) return;
     try {
       const form = new FormData();
       form.append('path', 'escape-link');

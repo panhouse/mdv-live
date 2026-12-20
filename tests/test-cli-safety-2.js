@@ -25,6 +25,7 @@ import { runStyle } from '../src/cli/style.js';
 import { runShow } from '../src/cli/show.js';
 import * as registry from '../src/cli/registry.js';
 import { createMdvServer } from '../src/server.js';
+import { link } from './helpers/links.js';
 
 describe('0.6.34 safety fixes', () => {
   let home;
@@ -66,8 +67,8 @@ describe('0.6.34 safety fixes', () => {
     await fs.writeFile(path.join(projects, 'B', 'doc.md'), '# B社の非公開資料\n');
   });
 
-  it('①: a project reached through a link is refused; the linked project\'s state.json is not written', async () => {
-    await fs.symlink(path.join(projects, 'B'), path.join(projects, 'A_link'));
+  it('①: a project reached through a link is refused; the linked project\'s state.json is not written', async (t) => {
+    if (!await link(t, path.join(projects, 'B'), path.join(projects, 'A_link'))) return;
     const viaLink = path.join(projects, 'A_link', 'doc.md');
     const r = await style([viaLink, 'red']);
     assert.strictEqual(r.code, 1);
@@ -159,7 +160,10 @@ describe('0.6.34 safety fixes', () => {
     assert.notStrictEqual(r.out.styleReason, 'undecided');
   });
 
-  it('⑥: an unreadable styles/ folder is an answer, not a throw; the server keeps running', { skip: process.getuid && process.getuid() === 0 }, async () => {
+  it('⑥: an unreadable styles/ folder is an answer, not a throw; the server keeps running', {
+    skip: process.getuid && process.getuid() === 0 ? 'running as root: the folder stays readable'
+      : process.platform === 'win32' ? 'Windows: chmod cannot take the read right away, the folder stays readable' : false,
+  }, async () => {
     const stylesDir = path.join(projects, 'A', 'styles');
     await fs.mkdir(stylesDir);
     await fs.chmod(stylesDir, 0o000);

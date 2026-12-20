@@ -8,6 +8,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import { startTestServer } from './helpers/server.js';
+import { link } from './helpers/links.js';
 
 /**
  * Check if a file or directory exists at the given path.
@@ -115,12 +116,12 @@ describe('File Operations', () => {
       await fs.unlink(tempPath('new-file.md'));
     });
 
-    it('should write through a symlink (target updated, link preserved)', async () => {
+    it('should write through a symlink (target updated, link preserved)', async (t) => {
       // Regression guard: fs.writeFile followed symlinks, but a naive
       // atomicWrite(fullPath) rename would replace the LINK with a regular
       // file and leave the target untouched.
       await fs.writeFile(tempPath('link-target.md'), 'original');
-      await fs.symlink('link-target.md', tempPath('link.md'));
+      if (!await link(t, 'link-target.md', tempPath('link.md'))) return;
 
       const response = await fetch(apiUrl('/api/file'), {
         method: 'POST',
