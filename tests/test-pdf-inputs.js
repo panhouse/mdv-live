@@ -123,6 +123,18 @@ describe('document PDF: inputs that must not break it', () => {
     });
   }
 
+  // 2b. the wait reads Document.prototype; a script in the md can hide that name
+  it('a script in the md that declares its own Document does not fail the PDF', { timeout: PDF_TEST_TIMEOUT_MS }, async (t) => {
+    const { exportMarkdownPdf } = await import('../src/services/pdf.js');
+    const dir = await tempDir(t, 'own-document');
+    await fs.writeFile(path.join(dir, 'a.png'), makePng(57, 19));
+    await fs.writeFile(path.join(dir, 'a.md'), '# Report\n\n<script>class Document {}</script>\n\n<img src="a.png">\n');
+    const out = path.join(dir, 'a.pdf');
+    await exportMarkdownPdf(path.join(dir, 'a.md'), out);
+    const sizes = pdfImageSizes(await fs.readFile(out));
+    assert.ok(sizes.includes('57x19'), `the image must be in the PDF at 57x19; got [${sizes.join(', ')}]`);
+  });
+
   // 3. `mdv convert --json` and `mdv pdf --json` (the same JSON path)
   for (const cmd of ['convert', 'pdf']) {
     it(`mdv ${cmd} --json: a Puppeteer config file's console.info stays off stdout`, { timeout: PDF_TEST_TIMEOUT_MS }, async (t) => {

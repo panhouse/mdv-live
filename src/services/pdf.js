@@ -257,37 +257,58 @@ export async function serveDocument(html, baseDir) {
  * load and addStyleTag wait for it.
  */
 async function pageSettled() {
-  // Not document.fonts / document.images / document.querySelectorAll: an
-  // `<img name="fonts">` (HTML named access) replaces that name on `document`.
-  const fonts = Object.getOwnPropertyDescriptor(Document.prototype, 'fonts').get.call(document);
-  const all = (selector) => Document.prototype.querySelectorAll.call(document, selector);
-  await fonts.ready;
-  const arrived = (img) => (img.complete ? null : new Promise((resolve) => {
-    img.addEventListener('load', resolve, { once: true });
-    img.addEventListener('error', resolve, { once: true });
-  }));
-  const waits = [];
-  for (const img of all('img')) {
-    if (img.loading === 'lazy') img.loading = 'eager';
-    waits.push(arrived(img));
+  try {
+    await settle();
+    return true;
+  } catch {
+    // The page's own scripts can hide the names used here
+    // (`<script>class Document {}</script>`): the caller then waits the
+    // way md-to-pdf did.
+    return false;
   }
-  const urls = new Set();
-  const PROPS = ['backgroundImage', 'listStyleImage', 'borderImageSource', 'content', 'maskImage'];
-  for (const el of all('*')) {
-    for (const pseudo of [null, '::before', '::after']) {
-      const cs = getComputedStyle(el, pseudo);
-      for (const prop of PROPS) {
-        for (const m of String(cs[prop] || '').matchAll(/url\("((?:[^"\\]|\\.)*)"\)/g)) urls.add(m[1]);
+
+  async function settle() {
+    // Not document.fonts / document.images / document.querySelectorAll: an
+    // `<img name="fonts">` (HTML named access) replaces that name on `document`.
+    const fonts = Object.getOwnPropertyDescriptor(Document.prototype, 'fonts').get.call(document);
+    const all = (selector) => Document.prototype.querySelectorAll.call(document, selector);
+    await fonts.ready;
+    const arrived = (img) => (img.complete ? null : new Promise((resolve) => {
+      img.addEventListener('load', resolve, { once: true });
+      img.addEventListener('error', resolve, { once: true });
+    }));
+    const waits = [];
+    for (const img of all('img')) {
+      if (img.loading === 'lazy') img.loading = 'eager';
+      waits.push(arrived(img));
+    }
+    const urls = new Set();
+    const PROPS = ['backgroundImage', 'listStyleImage', 'borderImageSource', 'content', 'maskImage'];
+    for (const el of all('*')) {
+      for (const pseudo of [null, '::before', '::after']) {
+        const cs = getComputedStyle(el, pseudo);
+        for (const prop of PROPS) {
+          for (const m of String(cs[prop] || '').matchAll(/url\("((?:[^"\\]|\\.)*)"\)/g)) urls.add(m[1]);
+        }
       }
     }
+    for (const url of urls) {
+      const img = new Image();
+      img.src = url;
+      waits.push(arrived(img));
+    }
+    await Promise.all(waits);
+    await fonts.ready;
   }
-  for (const url of urls) {
-    const img = new Image();
-    img.src = url;
-    waits.push(arrived(img));
-  }
-  await Promise.all(waits);
-  await fonts.ready;
+}
+
+/**
+ * Wait until the page is ready to print: pageSettled, or — when the page's
+ * own scripts made that fail — md-to-pdf's wait (500 ms of network quiet).
+ */
+async function waitSettled(page) {
+  if (await page.evaluate(pageSettled)) return;
+  await page.waitForNetworkIdle({ idleTime: 500 }).catch(() => {});
 }
 
 /**
@@ -310,10 +331,10 @@ async function printDocument(puppeteer, url, { stylesheets, css, pdfOptions, med
       await page.addStyleTag({ path: stylesheet });
     }
     if (css) await page.addStyleTag({ content: css });
-    await page.evaluate(pageSettled);
+    await waitSettled(page);
     await page.addScriptTag({ path: FIT_WIDE_CODE_SCRIPT });
     await page.emulateMediaType(mediaType);
-    await page.evaluate(pageSettled); // print styles may bring their own images and fonts
+    await waitSettled(page); // print styles may bring their own images and fonts
     return page.pdf(pdfOptions);
   };
   try {
