@@ -6,6 +6,10 @@
  * them only when they render, export or serve.
  *
  * Red without the fix: the trace of loaded modules contains marp-core.
+ *
+ * markdown-it and `open` likewise: src/cli/show.js (imported for every
+ * command) loaded both up front, about 11-14 ms on each call; they are now
+ * loaded where they are used. Red without that: the trace contains them.
  */
 
 import { describe, it, before, after } from 'node:test';
@@ -14,7 +18,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const bin = path.join(repoRoot, 'bin', 'mdv.js');
@@ -28,9 +32,10 @@ describe('cli — light commands do not load marp-core', () => {
   function loadsOf(args) {
     const file = path.join(dir, `trace-${args.join('_')}.txt`);
     fs.writeFileSync(file, '');
-    const r = spawnSync(process.execPath, ['--import', hook, bin, ...args], {
-      // empty PATH: `-l` finds no lsof, so it lists nothing and asks no
-      // running server anything
+    // --import takes a URL: a bare C:\... path reads as the URL scheme "c:"
+    const r = spawnSync(process.execPath, ['--import', pathToFileURL(hook).href, bin, ...args], {
+      // empty PATH: `-l` finds no lsof and asks the default ports'
+      // /api/info instead (src/cli/serverRegistry.js) — still no renderer
       env: { ...process.env, MDV_TRACE_FILE: file, PATH: dir },
       encoding: 'utf-8',
       timeout: 20000,
@@ -41,9 +46,11 @@ describe('cli — light commands do not load marp-core', () => {
     return loads;
   }
 
-  for (const args of [['--version'], ['-l']]) {
+  for (const args of [['--version'], ['--help'], ['-l']]) {
     it(`mdv ${args.join(' ')}`, () => {
-      const heavy = loadsOf(args).filter((u) => u.includes('/@marp-team/') || u.endsWith('/src/server.js'));
+      const heavy = loadsOf(args).filter((u) => u.includes('/@marp-team/') || u.endsWith('/src/server.js')
+        || u.includes('/node_modules/markdown-it/') // only a heading/block lookup needs it (src/rendering/headings.js)
+        || u.includes('/node_modules/open/')); // only opening a browser needs it (src/cli/show.js openInBrowser)
       assert.deepStrictEqual(heavy, []);
     });
   }

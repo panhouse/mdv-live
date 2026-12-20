@@ -35,7 +35,9 @@ describe('atomicWrite', () => {
     assert.strictEqual(await fs.readFile(file, 'utf-8'), 'new content');
   });
 
-  it('preserves the file mode after rename', async () => {
+  it('preserves the file mode after rename', {
+    skip: process.platform === 'win32' ? 'Windows has no rwx mode bits: a file is 0o666 or read-only 0o444 (read-only is checked below)' : false,
+  }, async () => {
     const file = path.join(tmpDir, 'b.md');
     await fs.writeFile(file, 'orig', 'utf-8');
     await fs.chmod(file, 0o640);

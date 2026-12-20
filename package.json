@@ -1,6 +1,6 @@
 {
   "name": "mdv-live",
-  "version": "0.8.3",
+  "version": "0.9.0",
   "description": "Markdown Viewer - File tree + Live preview + Marp support + Hot reload + change-review surface (full-text search, diff highlighting, unread tracking)",
   "main": "src/server.js",
   "bin": {
@@ -65,7 +65,8 @@
   },
   "optionalDependencies": {
     "@marp-team/marp-cli": "^4.0.3",
-    "md-to-pdf": "^5.2.5"
+    "marked": "~4.3.0",
+    "puppeteer": "~26.1.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

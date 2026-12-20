@@ -35,6 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { buildUrl, runShow } from '../src/cli/show.js';
 import { runStyle, runStyles } from '../src/cli/style.js';
 import { runConvertJson } from '../src/cli/convert.js';
+import { link } from './helpers/links.js';
 
 const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'mdv.js');
 
@@ -110,7 +111,7 @@ describe('C1 show --open stops on an undecided style, like pdf', () => {
 
   it('mdv pdf on an undecided file answers the same shape, with its own next command', () => {
     const r = spawnSync(process.execPath, [BIN, 'pdf', doc(), '--json'], {
-      env: { ...process.env, HOME: home, MDV_STYLES_DIR: presets },
+      env: { ...process.env, HOME: home, USERPROFILE: home, MDV_STYLES_DIR: presets }, // USERPROFILE: the home on Windows
       encoding: 'utf-8',
       timeout: 60000,
     });
@@ -278,10 +279,10 @@ describe('C6 a folder default in a git repository or a plain folder, outside ~/p
     }
   });
 
-  it('a folder named through a link into a git repository from elsewhere: OUTSIDE_PROJECT', async () => {
+  it('a folder named through a link into a git repository from elsewhere: OUTSIDE_PROJECT', async (t) => {
     await fs.mkdir(path.join(home, 'work', 'other', '.git'), { recursive: true });
     await fs.mkdir(path.join(home, 'work', 'other', 'x'), { recursive: true });
-    await fs.symlink(path.join(home, 'work', 'other', 'x'), path.join(home, 'work', 'repo', 'toOther'));
+    if (!await link(t, path.join(home, 'work', 'other', 'x'), path.join(home, 'work', 'repo', 'toOther'))) return;
     const r = await style([path.join(home, 'work', 'repo', 'toOther'), 'minutes']);
     assert.strictEqual(r.out.code, 'OUTSIDE_PROJECT');
     assert.strictEqual(await exists(path.join(home, 'work', 'other', 'x', 'mdv.config.json')), false);

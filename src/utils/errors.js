@@ -55,6 +55,8 @@ export const ERROR_STATUS = Object.freeze({
   ROOT_FORBIDDEN: 403, // delete/move of the served folder itself
   ALREADY_EXISTS: 409, // move/upload onto a name that is taken (never replaced)
   NOT_TEXT_FILE: 409, // a text save onto an existing binary file (PDF, Office, ...)
+  // POST /api/shutdown?pid=<n> reached another process than <n> (another server took the port)
+  PID_MISMATCH: 409,
   // client-only codes (do not produce HTTP responses)
   NETWORK_ERROR: 0,
   DEGRADED: 0

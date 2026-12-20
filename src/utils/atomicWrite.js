@@ -11,10 +11,23 @@ import { constants as fsConstants } from 'node:fs';
 import * as crypto from 'node:crypto';
 import * as path from 'node:path';
 import { mkError } from './errors.js';
+import { FILE_NAME_MAX_BYTES } from '../config/constants.js';
 
 const TMP_PREFIX = '.~mdvtmp.';
 const PART_PREFIX = '.~mdvpart.';
 const SWEEP_AGE_MS = 60 * 60 * 1000; // 1 hour
+
+/**
+ * `prefix + base`, with `base` cut (whole characters, from its end) only when
+ * the name would pass FILE_NAME_MAX_BYTES — an output name near the limit still
+ * gets a temporary name. The prefix stays whole (sweepStaleTemps looks at it).
+ */
+function tempName(prefix, base) {
+  if (Buffer.byteLength(prefix + base) <= FILE_NAME_MAX_BYTES) return prefix + base;
+  const chars = Array.from(base);
+  while (chars.length && Buffer.byteLength(prefix + chars.join('')) > FILE_NAME_MAX_BYTES) chars.pop();
+  return prefix + chars.join('');
+}
 
 function isWritable(stat) {
   // Owner-write or group-write (group/world write would already need elevated
@@ -29,8 +42,10 @@ function isWritable(stat) {
  * @param {string} content   utf-8 string contents
  * @param {fs.Stats|null} originalStat  stat from prior fd.stat(); used to
  *   restore mode/uid/gid. Pass null for new files.
+ * @param {{newFileMode?: number}} [opts]  mode of the temp file when there
+ *   is no originalStat (the umask still applies). Default 0o600.
  */
-export async function atomicWrite(fullPath, content, originalStat) {
+export async function atomicWrite(fullPath, content, originalStat, { newFileMode = 0o600 } = {}) {
   if (originalStat && !isWritable(originalStat)) {
     throw mkError('READONLY', 'file is not writable');
   }
@@ -39,7 +54,7 @@ export async function atomicWrite(fullPath, content, originalStat) {
   const base = path.basename(fullPath);
   const tmpPath = path.join(
     dir,
-    `${TMP_PREFIX}${process.pid}.${crypto.randomBytes(6).toString('hex')}.${base}`
+    tempName(`${TMP_PREFIX}${process.pid}.${crypto.randomBytes(6).toString('hex')}.`, base)
   );
 
   let tmpHandle = null;
@@ -49,7 +64,7 @@ export async function atomicWrite(fullPath, content, originalStat) {
     tmpHandle = await fs.open(
       tmpPath,
       fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL,
-      0o600
+      newFileMode
     );
     tmpExists = true;
     await tmpHandle.writeFile(content, 'utf-8');
@@ -80,7 +95,7 @@ export async function atomicWrite(fullPath, content, originalStat) {
       if (err.code !== 'EXDEV') throw err;
       const partPath = path.join(
         dir,
-        `${PART_PREFIX}${crypto.randomBytes(6).toString('hex')}.${base}`
+        tempName(`${PART_PREFIX}${crypto.randomBytes(6).toString('hex')}.`, base)
       );
       try {
         await fs.copyFile(tmpPath, partPath);

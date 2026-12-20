@@ -32,7 +32,7 @@ async function resolveOptionalUserFile(relativePath, rootDir) {
  * Setup PDF export routes.
  *
  * - Marp files → `marp-cli` (slide PDF, landscape, themed; 0.7.3: + the deck's slide style)
- * - Plain Markdown → `md-to-pdf` (document PDF, optional CSS / PDF options)
+ * - Plain Markdown → own renderer (document PDF, optional CSS / PDF options)
  *
  * 実装は `src/services/pdf.js` に集約。CLI (`bin/mdv.js convert`) も同じ
  * service を使う。
@@ -43,7 +43,7 @@ async function resolveOptionalUserFile(relativePath, rootDir) {
 export function setupPdfRoutes(app) {
   const { rootDir } = app.locals;
 
-  // Not a state mutation, but a POST that spawns marp-cli/md-to-pdf on an
+  // Not a state mutation, but a POST that runs marp-cli / a browser on an
   // attacker-chosen file — same Origin/Host guard as the mutation routes
   // (allow-list read per request from app.locals; see src/server.js).
   app.post('/api/pdf/export', makeOriginGuard(), async (req, res) => {

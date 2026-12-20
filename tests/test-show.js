@@ -27,6 +27,7 @@ import { readFrontMatter, resolveAutoStyle } from '../src/styles/autoStyle.js';
 import { readRememberedStyle } from '../src/styles/rememberStyle.js';
 import { matchFrontMatter } from '../src/rendering/frontMatter.js';
 import { renderMarkdown } from '../src/rendering/markdown.js';
+import { link } from './helpers/links.js';
 
 describe('POST /api/show', () => {
   let ctx;
@@ -441,10 +442,10 @@ describe('automatic CSS choice (mdv pdf / mdv show --json)', () => {
     assert.deepStrictEqual(r.candidates, [md('two', 'styles', 'a.css'), md('two', 'styles', 'b.css')]);
   });
 
-  it('a CSS whose real path is outside the project and the preset folders is never used (symlink, ../..)', async () => {
+  it('a CSS whose real path is outside the project and the preset folders is never used (symlink, ../..)', async (t) => {
     const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-outside-'));
     await fs.writeFile(path.join(outside, 'leak.css'), 'h1::before{content:"A社"}');
-    await fs.symlink(path.join(outside, 'leak.css'), md('one', 'link.css'));
+    if (!await link(t, path.join(outside, 'leak.css'), md('one', 'link.css'))) return;
     const viaLink = resolveAutoStyle(md('one', 'a.md'), '---\ncss: ./link.css\n---\n', opts());
     assert.strictEqual(viaLink.css, null);
     assert.match(viaLink.error, /outside the project/);

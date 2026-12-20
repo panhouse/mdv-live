@@ -27,6 +27,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findPreset } from '../src/styles/presetDirs.js';
 import { resolveAutoStyle } from '../src/styles/autoStyle.js';
+import { link } from './helpers/links.js';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'mdv.js');
 
@@ -86,7 +87,7 @@ describe('mdv style / mdv styles new', () => {
     assert.match(await fs.readFile(out.css, 'utf8'), /built-in default/);
   });
 
-  it('styles new accepts a project CSS path and copies its paired PDF options', async () => {
+  it('styles new accepts a project CSS path and copies its paired PDF options', async (t) => {
     await fs.writeFile(md('blue.css'), 'h1{color:blue}');
     await fs.writeFile(md('pdf-options-blue.json'), '{"landscape":true}');
     assert.equal((await run([md('a.md'), md('blue.css')])).code, 0);
@@ -100,11 +101,11 @@ describe('mdv style / mdv styles new', () => {
         assert.deepEqual(await readJson(out.pdfOptions), { landscape: true });
       }
       await fs.writeFile(path.join(dir, 'outside.css'), 'body{}');
-      await fs.symlink(path.join(dir, 'outside.css'), md('link.css'));
+      if (!await link(t, path.join(dir, 'outside.css'), md('link.css'))) return;
       assert.equal((await runNew('bad', { from: 'link.css' })).out.code, 'STYLE_NOT_FOUND');
       assert.equal(await exists(path.join(presets, 'bad.css')), false);
       await fs.writeFile(md('linked.css'), 'p{}');
-      await fs.symlink(path.join(dir, 'outside.css'), md('pdf-options-linked.json'));
+      if (!await link(t, path.join(dir, 'outside.css'), md('pdf-options-linked.json'))) return;
       assert.equal((await runNew('badpair', { from: 'linked.css' })).out.code, 'STYLE_NOT_FOUND');
       assert.equal(await exists(path.join(presets, 'badpair.css')), false);
     } finally {
@@ -217,7 +218,7 @@ describe('mdv style / mdv styles new', () => {
     assert.strictEqual(await fs.readFile(statePath(), 'utf-8'), '[1,2]');
   });
 
-  it('(e) never writes a config in ~/projects itself, nor through a link into another project (0.8.0: a plain folder elsewhere is its own project — tests/test-agent-path.js C6)', async () => {
+  it('(e) never writes a config in ~/projects itself, nor through a link into another project (0.8.0: a plain folder elsewhere is its own project — tests/test-agent-path.js C6)', async (t) => {
     const outside = path.join(dir, 'elsewhere');
     await fs.mkdir(outside, { recursive: true });
     const top = await run([path.join(dir, 'projects'), 'report']);
@@ -226,14 +227,14 @@ describe('mdv style / mdv styles new', () => {
 
     const other = path.join(dir, 'projects', '065_y', 'docs');
     await fs.mkdir(other, { recursive: true });
-    await fs.symlink(other, md('link'));
+    if (!await link(t, other, md('link'))) return;
     const l = await run([md('link'), 'report']);
     // the link resolves to the other project's own folder: only that one, never via 064_x
     assert.strictEqual(l.out.code, 'OUTSIDE_PROJECT');
     assert.strictEqual(await exists(path.join(other, 'mdv.config.json')), false);
 
     await fs.writeFile(path.join(other, 'mdv.config.json'), '{"port":1}');
-    await fs.symlink(path.join(other, 'mdv.config.json'), md('02_議事録/mdv.config.json'));
+    if (!await link(t, path.join(other, 'mdv.config.json'), md('02_議事録/mdv.config.json'))) return;
     const cl = await run([md('02_議事録'), 'report']);
     assert.strictEqual(cl.out.code, 'OUTSIDE_PROJECT');
     assert.strictEqual(await fs.readFile(path.join(other, 'mdv.config.json'), 'utf-8'), '{"port":1}');
@@ -301,8 +302,8 @@ describe('mdv style / mdv styles new', () => {
     assert.strictEqual(plain.out.pdfOptions, null);
   });
 
-  it('review: a linked .md is keyed by the path given — what mdv pdf / the screen look up — and stays in the project it was named in', async () => {
-    await fs.symlink(md('a.md'), md('alias.md'));
+  it('review: a linked .md is keyed by the path given — what mdv pdf / the screen look up — and stays in the project it was named in', async (t) => {
+    if (!await link(t, md('a.md'), md('alias.md'))) return;
     const r = await run([md('alias.md'), 'report']);
     assert.strictEqual(r.out.effective, true);
     // mdv pdf resolves path.resolve(input); the screen rootDir + relative path
@@ -310,17 +311,17 @@ describe('mdv style / mdv styles new', () => {
     const other = path.join(dir, 'projects', '065_y');
     await fs.mkdir(other, { recursive: true });
     await fs.writeFile(path.join(other, 'b.md'), '# B\n');
-    await fs.symlink(path.join(other, 'b.md'), md('b.md'));
+    if (!await link(t, path.join(other, 'b.md'), md('b.md'))) return;
     await run([md('b.md'), 'report']);
     assert.strictEqual(await exists(path.join(other, '.mdv')), false, 'the other project is not written');
     assert.strictEqual((await readJson(statePath())).styles['b.md'], 'report');
   });
 
-  it('review: a .mdv linked to another project is never written through; an unreadable state.json is not read as empty', async () => {
+  it('review: a .mdv linked to another project is never written through; an unreadable state.json is not read as empty', async (t) => {
     const other = path.join(dir, 'projects', '065_y', '.mdv');
     await fs.mkdir(other, { recursive: true });
     await fs.writeFile(path.join(other, 'state.json'), '{"styles":{"a.md":"default"}}');
-    await fs.symlink(other, path.join(project, '.mdv'));
+    if (!await link(t, other, path.join(project, '.mdv'))) return;
     const r = await run([md('a.md')], { unset: true });
     assert.strictEqual(r.out.code, 'STATE_INVALID');
     assert.strictEqual(await fs.readFile(path.join(other, 'state.json'), 'utf-8'), '{"styles":{"a.md":"default"}}');
@@ -339,12 +340,12 @@ describe('mdv style / mdv styles new', () => {
     }
   });
 
-  it('review: a folder named through a link from outside ~/projects into a project is refused', async () => {
+  it('review: a folder named through a link from outside ~/projects into a project is refused', async (t) => {
     const other = path.join(dir, 'projects', '065_y', 'docs');
     await fs.mkdir(other, { recursive: true });
-    await fs.symlink(other, md('toB'));
+    if (!await link(t, other, md('toB'))) return;
     const via = path.join(dir, 'viaA');
-    await fs.symlink(project, via);
+    if (!await link(t, project, via)) return;
     try {
       assert.strictEqual((await run([path.join(via, 'toB'), 'report'])).out.code, 'OUTSIDE_PROJECT');
       assert.strictEqual(await exists(path.join(other, 'mdv.config.json')), false);
@@ -373,7 +374,7 @@ describe('mdv style / mdv styles new', () => {
       assert.strictEqual(await exists(path.join(presets, 'blue.css')), false);
     }
     const names = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8'];
-    const env = { ...process.env, HOME: dir, MDV_STYLES_DIR: presets, NODE_OPTIONS: '--max-old-space-size=512' };
+    const env = { ...process.env, HOME: dir, USERPROFILE: dir /* the home on Windows */, MDV_STYLES_DIR: presets, NODE_OPTIONS: '--max-old-space-size=512' };
     const codes = await Promise.all(names.map((n) => new Promise((resolve) => {
       execFile(process.execPath, [BIN, 'styles', 'new', n, '--from', 'report', '--json'], { env }, (err) => resolve(err ? err.code : 0));
     })));
@@ -424,8 +425,8 @@ describe('mdv style / mdv styles new', () => {
     assert.deepStrictEqual([JSON.parse(lines2[0]).styleReason, JSON.parse(lines2[0]).effective], ['option', true]);
   });
 
-  it('review 2: `mdv show` keeps and shows a linked .md under the path given (same as style / pdf); a Marp deck is never effective', async () => {
-    await fs.symlink(md('a.md'), md('alias.md'));
+  it('review 2: `mdv show` keeps and shows a linked .md under the path given (same as style / pdf); a Marp deck is never effective', async (t) => {
+    if (!await link(t, md('a.md'), md('alias.md'))) return;
     const show = async (file, style) => {
       const lines = [];
       await runShow({ values: { json: true, style }, positionals: [file] }, {

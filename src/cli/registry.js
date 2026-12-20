@@ -14,13 +14,13 @@
  * throw UsageError instead, which main() converts to an actual exit.
  */
 
-import { createServer as createNetServer } from 'node:net';
+import { connect as netConnect, createServer as createNetServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
-import { BIND_HOST, DEFAULT_DEPTH, DEFAULT_PORT } from '../config/constants.js';
+import { BIND_HOST, DEFAULT_DEPTH, DEFAULT_PORT, PORT_PROBE_CONNECT_MS } from '../config/constants.js';
 import { getVersion } from '../utils/version.js';
 import { existsSync } from 'node:fs';
 
@@ -54,6 +54,7 @@ MDV - Markdown Viewer: show Markdown with a style, make a PDF of it, browse a fi
 
 For scripts / AI agents (one line out, --json for a JSON line):
        AI agents: read this guide first → ${fileURLToPath(new URL('../../docs/agent.md', import.meta.url))}
+       Same guide, ASCII-only line: ${fileURLToPath(new URL('../../docs/agent.md', import.meta.url))}
 
 Usage: mdv show <file.md> [--heading <text>] [--style <name>] [--open|--popout] [--json]
                                                      Show the file (see mdv show -h)
@@ -119,15 +120,44 @@ export async function isPortAvailable(port) {
  * [::] passes on macOS while 127.0.0.1:<port> is taken, and the 2nd
  * server then died on EADDRINUSE.
  * @param {number} port
+ * @param {{platform?: string}} [deps] - for tests
  * @returns {Promise<string>}
  */
-export async function portStatus(port) {
+export async function portStatus(port, { platform = process.platform } = {}) {
   // 0.6.44: probe BIND_HOST and the wildcard. macOS lets a listen on
   // 127.0.0.1 pass while another process holds the port on [::]/0.0.0.0
   // (and the reverse), so a port is 'free' only when both listens pass.
   const onHost = await probeListen(port, BIND_HOST);
   if (onHost !== 'free') return onHost;
+  // 0.9.0: Windows behaves the same (measured on Windows 11), but a listen
+  // on the wildcard there makes Windows Firewall ask the user to allow
+  // node.exe each time a new node.exe starts a server. So the second check
+  // is a connect on Windows: it asks nothing and sees the same holders.
+  if (platform === 'win32') return probeConnect(port);
   return probeListen(port, undefined);
+}
+
+/** 'EADDRINUSE' when something answers on `port` at a loopback address, else 'free'. */
+async function probeConnect(port) {
+  for (const host of ['127.0.0.1', '::1']) {
+    if (await answers(port, host)) return 'EADDRINUSE';
+  }
+  return 'free';
+}
+
+function answers(port, host) {
+  return new Promise((resolve) => {
+    const socket = netConnect({ port, host });
+    const done = (taken) => {
+      socket.destroy();
+      resolve(taken);
+    };
+    // No answer is not a holder: 127.0.0.1 already passed the listen, and a
+    // machine where refused connects hang must still find a port.
+    socket.setTimeout(PORT_PROBE_CONNECT_MS, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false)); // refused, or no such address (IPv6 off)
+  });
 }
 
 function probeListen(port, host) {

@@ -42,9 +42,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import open from 'open';
-
-import { DEFAULT_PORT } from '../config/constants.js';
+import { DEFAULT_PORT, SHOW_START_POLL_MS } from '../config/constants.js';
 import { extractBlocks, extractHeadings } from '../rendering/headings.js';
 import { isMarp } from '../rendering/marpDetect.js';
 import { blockAnchor, matchHeading, popoutKey, popoutUrl, sectionAnchor } from '../static/lib/blockPopout.js';
@@ -164,7 +162,11 @@ async function fetchJson(url, init = {}, timeoutMs = PROBE_TIMEOUT_MS) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { ...init, signal: ctrl.signal });
+    // redirect 'manual': a redirect is not followed — its 3xx is the answer.
+    // A program redirecting /api/info to a real mdv on another port was
+    // taken for that mdv (its pid and serverId), and `mdv -k` then sent the
+    // stop to the redirecting program. An mdv never redirects /api/info.
+    const res = await fetch(url, { redirect: 'manual', ...init, signal: ctrl.signal });
     const text = await res.text();
     let body = null;
     try { body = JSON.parse(text); } catch { body = null; }
@@ -174,7 +176,7 @@ async function fetchJson(url, init = {}, timeoutMs = PROBE_TIMEOUT_MS) {
   }
 }
 
-/** Running mdv servers on the probed span: [{port, root, version, features}]. */
+/** Running mdv servers on the probed span: [{port, root, version, features, styleDirs, serverId, pid}] (pid null from a server before it answered one). */
 export async function discoverServers({ startPort = DEFAULT_PORT, span = SHOW_PORT_SPAN, fetcher = fetchJson } = {}) {
   const ports = Array.from({ length: span }, (_, i) => startPort + i);
   const found = await Promise.all(ports.map(async (port) => {
@@ -184,7 +186,8 @@ export async function discoverServers({ startPort = DEFAULT_PORT, span = SHOW_PO
         const features = Array.isArray(body.features) ? body.features : [];
         const styleDirs = Array.isArray(body.styleDirs) ? body.styleDirs : null;
         const serverId = typeof body.serverId === 'string' ? body.serverId : null;
-        return { port, root: realpathOrResolve(body.rootPath), version: body.version, features, styleDirs, serverId };
+        const pid = Number.isInteger(body.pid) ? body.pid : null;
+        return { port, root: realpathOrResolve(body.rootPath), version: body.version, features, styleDirs, serverId, pid };
       }
     } catch {
       // closed port / not mdv
@@ -269,7 +272,7 @@ async function startServer(root, servers, deps = {}) {
     } catch {
       // not up yet
     }
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, SHOW_START_POLL_MS));
   }
   throw new Error(`server did not come up on port ${port} within ${START_TIMEOUT_MS / 1000}s`);
 }
@@ -323,6 +326,8 @@ export async function openInBrowser(url) {
     if (await run('open', ['-g', '-na', 'Google Chrome', '--args', `--app=${url}`])) return;
     if (await run('open', ['-g', url])) return;
   }
+  // loaded here: every mdv command imports this module, few open a browser
+  const { default: open } = await import('open');
   await open(url, { background: true });
 }
 

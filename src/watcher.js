@@ -17,6 +17,7 @@ import { renderFile } from './rendering/index.js';
 import { makeEtag } from './utils/etag.js';
 import { getFileType } from './utils/fileTypes.js';
 import { ignoredBelow } from './utils/ignorePatterns.js';
+import { samePathKey } from './utils/path.js';
 import { broadcastTreeUpdate as sendTreeUpdate } from './websocket.js';
 
 const TREE_CHANGE_EVENTS = ['add', 'unlink', 'addDir', 'unlinkDir'];
@@ -43,7 +44,7 @@ export function setupWatcher(rootDir, wss, options = {}) {
   // ~/Library, and anything that is neither a file nor a folder.
   const homeLibrary = path.join(os.homedir(), 'Library');
   const skipUnwatchable = (p, stats) =>
-    p === homeLibrary || (stats !== undefined && !stats.isFile() && !stats.isDirectory());
+    samePathKey(p) === homeLibrary || (stats !== undefined && !stats.isFile() && !stats.isDirectory());
 
   const watcher = chokidar.watch(rootDir, {
     ignored: [ignoredBelow(rootDir), skipUnwatchable],

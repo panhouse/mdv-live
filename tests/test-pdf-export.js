@@ -3,7 +3,8 @@
  *
  * Web UI dispatch (in app.js print()):
  * - Marp file → server-side `marp-cli`
- * - Markdown with PDF options JSON applied → server-side `md-to-pdf` (this test path)
+ * - Markdown with PDF options JSON applied → server-side own renderer (marked +
+ *   puppeteer, src/services/pdf.js; md-to-pdf until 0.8.3) (this test path)
  * - Markdown with CSS-only or no Style → browser print dialog (window.print, no API call)
  * - サーバー endpoint 自体は 「JSON 有無に関わらず markdown を渡せば PDF を返す」
  *   実装 (CLI mdv convert / 直接 API call 経路で意味あり)
@@ -27,6 +28,7 @@ import zlib from 'node:zlib';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
+import { link } from './helpers/links.js';
 import { startTestServer } from './helpers/server.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -72,6 +74,27 @@ function makeRedPng(w, h) {
 }
 
 const PDF_TEST_TIMEOUT_MS = 60000;
+
+/**
+ * Pixel sizes of the image XObjects in a PDF (`WxH` strings). A relative
+ * image that failed to load still leaves an image in the PDF (Chrome's small
+ * broken-image icon), so "has an image" is not enough — look for the
+ * source image's own size.
+ */
+function pdfImageSizes(buf) {
+  const text = buf.toString('latin1');
+  const sizes = [];
+  for (const m of text.matchAll(/\/Subtype\s*\/Image/g)) {
+    // the object's dictionary: from its " obj" to its "stream"
+    const start = text.lastIndexOf(' obj', m.index);
+    const end = text.indexOf('stream', m.index);
+    const dict = text.slice(start, end === -1 ? undefined : end);
+    const w = /\/Width\s+(\d+)/.exec(dict);
+    const h = /\/Height\s+(\d+)/.exec(dict);
+    if (w && h) sizes.push(`${w[1]}x${h[1]}`);
+  }
+  return sizes;
+}
 
 const PLAIN_MD = `# Plain Markdown Test
 
@@ -276,8 +299,8 @@ describe('PDF Export API', () => {
       // 既存ファイル列挙 (cleanup 確認用)
       const before = (await fs.readdir(sourceDir)).sort();
 
-      // 有効な 100x100 RGB PNG を生成 (Chrome が embed 拒否しないサイズ)
-      const pngBytes = makeRedPng(100, 100);
+      // 有効な 300x120 RGB PNG を生成 (壊れた絵の寸法と取り違えない大きさ)
+      const pngBytes = makeRedPng(300, 120);
       const imgRel = 'images/logo.png';
       await fs.mkdir(path.join(sourceDir, 'images'));
       await fs.writeFile(path.join(sourceDir, imgRel), pngBytes);
@@ -290,11 +313,12 @@ describe('PDF Export API', () => {
       const buf = await fs.readFile(outPath);
       assert.strictEqual(buf.slice(0, 4).toString(), '%PDF');
 
-      // PDF 内の image XObject 数で asset embed を確認
-      // (Chrome が PNG を再エンコードするので生 PNG bytes は残らない。
-      //  asset が解決失敗していれば /Subtype /Image マーカーが 0 になる)
-      assert.ok(buf.includes(Buffer.from('/Subtype /Image')),
-        'PDF should embed the relative PNG asset (/Subtype /Image marker)');
+      // 元の PNG の寸法の image XObject が PDF に在る事で確認
+      // (読めなかった時も Chrome の壊れた絵が image として入るので、
+      //  /Subtype /Image の有無だけでは緑のままになる)
+      const sizes = pdfImageSizes(buf);
+      assert.ok(sizes.includes('300x120'),
+        `PDF should embed the relative PNG at its own size 300x120; got [${sizes.join(', ')}]`);
 
       // cleanup 確認: 隠し md / 隠し pdf が source dir に残っていないこと
       const after = (await fs.readdir(sourceDir)).sort();
@@ -304,6 +328,72 @@ describe('PDF Export API', () => {
       await fs.unlink(outPath).catch(() => {});
     } finally {
       await fs.rm(sourceDir, { recursive: true, force: true });
+    }
+  });
+
+  // Regression: with md-to-pdf (until 0.8.3) a md reached through a
+  // symlinked folder printed broken-image icons for its relative images and
+  // still answered ok:true. The page server's root is now the md's folder as
+  // given, so the link path and the real path cannot disagree.
+  it('exportMarkdownPdf keeps relative images when the folder is reached through a symlink', { timeout: PDF_TEST_TIMEOUT_MS }, async (t) => {
+    const { exportMarkdownPdf } = await import('../src/services/pdf.js');
+    const realDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-link-real-'));
+    const linkDir = `${realDir}-link`;
+    try {
+      if (!await link(t, realDir, linkDir)) return;
+      await fs.writeFile(path.join(realDir, 'pic.png'), makeRedPng(300, 120));
+      await fs.writeFile(path.join(realDir, 'doc.md'), '# Hi\n\n![alt](./pic.png)\n');
+      const outPath = path.join(realDir, 'out.pdf');
+
+      await exportMarkdownPdf(path.join(linkDir, 'doc.md'), outPath);
+
+      const sizes = pdfImageSizes(await fs.readFile(outPath));
+      assert.ok(sizes.includes('300x120'),
+        `the relative PNG must load through the symlinked folder; got [${sizes.join(', ')}]`);
+    } finally {
+      await fs.unlink(linkDir).catch(() => {});
+      await fs.rm(realDir, { recursive: true, force: true });
+    }
+  });
+
+  // md-to-pdf needed a hidden copy of the md next to it: a md in a
+  // read-only folder could not be made into a PDF at all.
+  it('exportMarkdownPdf: a md in a read-only folder prints to another folder; the folder is untouched', { timeout: PDF_TEST_TIMEOUT_MS, skip: process.platform === 'win32' && 'chmod does not make a folder read-only on Windows' }, async () => {
+    const { exportMarkdownPdf } = await import('../src/services/pdf.js');
+    const top = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-readonly-'));
+    const src = path.join(top, 'src');
+    try {
+      await fs.mkdir(src);
+      await fs.writeFile(path.join(src, 'image.png'), makeRedPng(51, 21));
+      await fs.writeFile(path.join(src, 'doc.md'), '# Read only\n\n![x](image.png)\n');
+      await fs.chmod(src, 0o555);
+      const outPath = path.join(top, 'out', 'doc.pdf');
+      await fs.mkdir(path.dirname(outPath));
+      await exportMarkdownPdf(path.join(src, 'doc.md'), outPath);
+      const sizes = pdfImageSizes(await fs.readFile(outPath));
+      assert.ok(sizes.includes('51x21'), `the image must be in the PDF at 51x21; got [${sizes.join(', ')}]`);
+      assert.deepStrictEqual((await fs.readdir(src)).sort(), ['doc.md', 'image.png']);
+    } finally {
+      await fs.chmod(src, 0o755).catch(() => {});
+      await fs.rm(top, { recursive: true, force: true });
+    }
+  });
+
+  // A failed export must leave the PDF that was already there as it was
+  // (the new PDF goes to a temporary name and replaces it only when done).
+  it('exportMarkdownPdf: a failure while printing keeps the earlier PDF and leaves no temp file', { timeout: PDF_TEST_TIMEOUT_MS }, async () => {
+    const { exportMarkdownPdf } = await import('../src/services/pdf.js');
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-keep-'));
+    try {
+      const mdPath = path.join(dir, 'doc.md');
+      await fs.writeFile(mdPath, '# Keep\n');
+      const outPath = path.join(dir, 'doc.pdf');
+      await fs.writeFile(outPath, 'EARLIER PDF');
+      await assert.rejects(exportMarkdownPdf(mdPath, outPath, { styleConfig: { pdfOptions: { format: 'no-such-paper' } } }));
+      assert.strictEqual(await fs.readFile(outPath, 'utf-8'), 'EARLIER PDF');
+      assert.deepStrictEqual((await fs.readdir(dir)).sort(), ['doc.md', 'doc.pdf']);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
     }
   });
 
@@ -322,6 +412,25 @@ describe('PDF Export API', () => {
       const pdf = (await fs.readFile(outPath)).toString('latin1');
       assert.ok(pdf.includes('/Title (MDV Title Check)'), 'the PDF title must be the document_title');
       assert.ok(!/\/Title \([^)]*mdv-pdf-tmp/.test(pdf), 'the temp file name must not be the title');
+    } finally {
+      await fs.rm(sourceDir, { recursive: true, force: true });
+    }
+  });
+
+  // Without document_title the title was the page's URL with its port
+  // (`localhost:<port>/.mdv-pdf-tmp….md#`, then `127.0.0.1:<port>/#`) —
+  // shown in the tab of a PDF opened in a browser. It is the md's name now.
+  it('exportMarkdownPdf: without document_title the PDF title is the md name, never the page URL', { timeout: PDF_TEST_TIMEOUT_MS }, async () => {
+    const { exportMarkdownPdf } = await import('../src/services/pdf.js');
+    const sourceDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-title-default-'));
+    try {
+      const mdPath = path.join(sourceDir, 'weekly-report.md');
+      await fs.writeFile(mdPath, '# Hi\n');
+      const outPath = path.join(sourceDir, 'out.pdf');
+      await exportMarkdownPdf(mdPath, outPath);
+      const title = /\/Title \(([^)]*)\)/.exec((await fs.readFile(outPath)).toString('latin1'))?.[1];
+      assert.strictEqual(title, 'weekly-report');
+      assert.doesNotMatch(title, /127\.0\.0\.1|localhost|:\d+/);
     } finally {
       await fs.rm(sourceDir, { recursive: true, force: true });
     }
@@ -359,7 +468,7 @@ describe('PDF Export API', () => {
     }
   });
 
-  it('POST /api/pdf/export returns application/pdf for plain markdown (md-to-pdf path)', { timeout: PDF_TEST_TIMEOUT_MS }, async () => {
+  it('POST /api/pdf/export returns application/pdf for plain markdown (document path)', { timeout: PDF_TEST_TIMEOUT_MS }, async () => {
     const res = await fetch(`${ctx.baseUrl}/api/pdf/export`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },

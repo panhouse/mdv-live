@@ -19,10 +19,10 @@ const BASE_PDF_OPTIONS = {
 /**
  * @typedef {object} StyleConfig
  * @property {string | null} stylesheet - Single stylesheet path for custom CSS.
- * @property {string[]} [stylesheets] - Ordered stylesheet paths injected before md-to-pdf inline CSS.
- * @property {object} pdfOptions - Puppeteer PDF options passed to md-to-pdf.
- * @property {string} [highlightStyle] - highlight.js theme name used by md-to-pdf.
- * @property {string} [css] - Inline CSS injected after md-to-pdf stylesheets.
+ * @property {string[]} [stylesheets] - Ordered stylesheet paths injected before the inline CSS.
+ * @property {object} pdfOptions - Puppeteer PDF options (page.pdf).
+ * @property {string} [highlightStyle] - highlight.js theme name of the code blocks.
+ * @property {string} [css] - Inline CSS injected after the stylesheets.
  */
 
 /**

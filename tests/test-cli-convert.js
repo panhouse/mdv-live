@@ -7,7 +7,7 @@
  *
  * These tests mock the PDF-generation seams (exportMarpPdf/
  * exportMarkdownPdf) via dependency injection — they must NOT invoke the
- * real marp-cli/md-to-pdf binaries.
+ * real marp-cli / browser.
  */
 
 import { describe, it, after } from 'node:test';

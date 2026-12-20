@@ -9,7 +9,7 @@
  *   for argument validation) so bin/mdv.js's main() is the only exit point.
  * - The actual PDF-generation seams (exportMarpPdf / exportMarkdownPdf) are
  *   injectable so unit tests can verify routing/path decisions without
- *   invoking the real marp-cli / md-to-pdf binaries.
+ *   invoking the real marp-cli / browser.
  */
 
 import { realpathSync } from 'node:fs';
@@ -67,7 +67,7 @@ Options:
   --pdf-options <file>  JSON file (a path, not JSON text) with Puppeteer PDF options; overrides the preset's pair
   --list-styles         List presets (with --json: machine-readable)
   --json                Print one JSON line {ok,input,output,style,pdfOptions,bytes,pages,fresh} on stdout
-                        (progress goes to stderr) — for scripts and AI agents
+                        (stderr stays empty on success; a failure says why there too) — for scripts and AI agents
   -h, --help            Show this help message
 
 Unknown options are an error (they used to be silently ignored).
@@ -203,7 +203,7 @@ async function checkOutputPath(input, output) {
 /**
  * Convert markdown to PDF using the appropriate tool.
  * - Marp slides: use marp-cli (style option ignored)
- * - Regular markdown: use md-to-pdf with optional style preset
+ * - Regular markdown: the own renderer (services/pdf.js) with optional style preset
  *
  * Never calls process.exit(); returns an exit code.
  *
@@ -469,21 +469,37 @@ function styleFailure(json, code, error, extra) {
 }
 
 /**
- * `--json`: human progress lines go to stderr, exactly one JSON line goes
- * to stdout — so a caller (script / AI agent) can parse stdout as-is and
- * never mistakes a stale PDF from an earlier run for this run's output
- * (`fresh` = the file was written by this run).
+ * `--json`: exactly one JSON line goes to stdout — so a caller (script / AI
+ * agent) can parse stdout as-is and never mistakes a stale PDF from an
+ * earlier run for this run's output (`fresh` = the file was written by this
+ * run). The human progress lines are held back: a failure prints them to
+ * stderr in order with its error; a success prints nothing there, because
+ * Windows PowerShell 5.1 takes any stderr line from mdv.cmd under `2>&1` as
+ * an error ($? False; a stop under $ErrorActionPreference='Stop').
  */
 async function runConvertJson(input, output, styleArg, pdfOptionsPath, deps = {}) {
   const report = {};
   const startedAt = Date.now();
   const origLog = console.log;
-  console.log = (...args) => console.error(...args);
+  const origError = console.error;
+  // info / warn / debug count as progress too: a Puppeteer config file
+  // (`.puppeteerrc.cjs`) runs in this process and may log with them.
+  const PROGRESS = ['info', 'warn', 'debug'];
+  const origProgress = PROGRESS.map((name) => console[name]);
+  const held = []; // [isProgress, args] in the order they came
+  console.log = (...args) => { held.push([true, args]); };
+  console.error = (...args) => { held.push([false, args]); };
+  for (const name of PROGRESS) console[name] = (...args) => { held.push([true, args]); };
   let code;
   try {
     code = await convertToPdf(input, output, styleArg, pdfOptionsPath, { ...deps, report });
   } finally {
     console.log = origLog;
+    console.error = origError;
+    PROGRESS.forEach((name, i) => { console[name] = origProgress[i]; });
+    for (const [isProgress, args] of held) {
+      if (code !== 0 || !isProgress) console.error(...args);
+    }
   }
   const result = { ok: code === 0, ...report, ...(deps.extra || {}) };
   if (!result.ok) {

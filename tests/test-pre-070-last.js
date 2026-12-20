@@ -97,7 +97,7 @@ describe('3 and 4 (files)', () => {
     const beforeState = await fs.readFile(state, 'utf-8');
 
     const r = spawnSync(process.execPath, [BIN, 'pdf', path.join(A, 'doc.md'), '--style', 'default', '--pdf-options', path.join(B, 'options.json'), '--json'], {
-      env: { ...process.env, HOME: home, MDV_STYLES_DIR: path.join(dir, 'presets') },
+      env: { ...process.env, HOME: home, USERPROFILE: home, MDV_STYLES_DIR: path.join(dir, 'presets') }, // USERPROFILE: the home on Windows
       encoding: 'utf-8',
       timeout: 60000,
     });

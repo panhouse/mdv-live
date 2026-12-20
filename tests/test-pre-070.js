@@ -27,6 +27,7 @@ import { parseArgs } from 'node:util';
 import { runShow, prepareShowArgv, SHOW_OPTIONS } from '../src/cli/show.js';
 import { runStyle } from '../src/cli/style.js';
 import { parsePopoutQuery } from '../src/static/lib/blockPopout.js';
+import { link } from './helpers/links.js';
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -106,11 +107,11 @@ describe('0.6.37 pre-0.7.0 review', () => {
     assert.strictEqual(await fs.readFile(child, 'utf-8'), own);
   });
 
-  it('3. mdv show --style through a linked project folder never writes the other project\'s state.json', async () => {
+  it('3. mdv show --style through a linked project folder never writes the other project\'s state.json', async (t) => {
     const B = path.join(dir, 'projects', 'B');
     await fs.mkdir(B, { recursive: true });
     await fs.writeFile(path.join(B, 'doc.md'), '# B\n');
-    await fs.symlink(B, path.join(dir, 'projects', 'A_link'));
+    if (!await link(t, B, path.join(dir, 'projects', 'A_link'))) return;
     const via = path.join(dir, 'projects', 'A_link', 'doc.md');
     assert.strictEqual((await style([via, 'default'])).out.code, 'OUTSIDE_PROJECT');
     const r = await show(via, { style: 'default' }, { port: 9001, root: B, version: '9.9.9', features: ['show-reply'] });
