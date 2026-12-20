@@ -202,6 +202,10 @@ export const SHOW_MAX_WAIT_MS = 30000;
 // it answers. At 200 ms a start just over 200 ms was noticed only at 400 ms.
 export const SHOW_START_POLL_MS = 25;
 
+// The free-port check on Windows asks the loopback addresses by connecting
+// (portStatus): how long one connect may take before the port counts as taken.
+export const PORT_PROBE_CONNECT_MS = 500;
+
 /**
  * 0.7.4: how much of an existing file POST /api/file reads to tell a binary
  * file (a NUL byte) from text before it lets a text save replace it.
