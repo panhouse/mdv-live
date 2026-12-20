@@ -773,4 +773,50 @@ describe('cli/serverRegistry: lsof cannot be run (Windows, or no lsof)', () => {
       }
     });
   });
+  // Review (2nd): `fetch()` followed a redirect — a program on one port
+  // that redirects /api/info to a real mdv on another was registered with
+  // that mdv's pid and serverId, and `mdv -k <that pid>` sent the stop to
+  // the redirecting program. The lsof path already refuses redirects (above).
+  describe('a server redirecting /api/info to a real mdv is not taken for it', () => {
+    let srv;
+    let redirector;
+    before(async () => {
+      srv = await spawnServer();
+      redirector = { posts: [] };
+      redirector.http = http.createServer((req, res) => {
+        if (req.method === 'POST' && req.url.startsWith('/api/shutdown')) {
+          redirector.posts.push(req.url);
+          res.setHeader('Content-Type', 'application/json');
+          res.end('{"success":true}');
+          return;
+        }
+        res.writeHead(302, { Location: `http://127.0.0.1:${srv.port}/api/info` });
+        res.end();
+      });
+      await new Promise((resolve) => redirector.http.listen(0, '127.0.0.1', resolve));
+      redirector.port = redirector.http.address().port;
+    });
+    after(async () => {
+      await new Promise((r) => redirector.http.close(r));
+      await srv.stop();
+    });
+    const at = () => ({ exec: neverExec, platform: 'win32', startPort: redirector.port, span: 1, kill: () => {} });
+
+    it('-l does not list it (win32)', async () => {
+      let printed;
+      await withCapturedConsole(async (lines) => {
+        await listServers(neverExec, undefined, { platform: 'win32', startPort: redirector.port, span: 1 });
+        printed = lines.join('\n');
+      });
+      assert.doesNotMatch(printed, new RegExp(`\\s${redirector.port}\\s`), printed);
+      assert.doesNotMatch(printed, new RegExp(`^${srv.child.pid}\\s`, 'm'), printed);
+    });
+
+    it('-k <the mdv\'s pid> and -k -a send no stop to it (win32)', async () => {
+      await kill(String(srv.child.pid), false, at());
+      await kill(null, true, at());
+      assert.deepStrictEqual(redirector.posts, []);
+      assert.strictEqual(srv.child.exitCode, null);
+    });
+  });
 });
