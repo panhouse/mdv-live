@@ -173,10 +173,10 @@ function pageSettings({ stylesheetPath, styleConfig, pdfOptions }) {
 /**
  * The HTML of a document (md-to-pdf 5.2.5's getHtml + getMarked): marked 4
  * with highlight.js on code and the `hljs ` class prefix.
+ * `title` becomes the PDF's title (its metadata).
  */
-async function documentHtml(content) {
+async function documentHtml(content, title) {
   const [{ marked }, { default: hljs }] = await Promise.all([loadOptional('marked'), import('highlight.js')]);
-  const { document_title: title = '' } = pdfSettings(content);
   const body = marked.parse(pdfSource(content), {
     highlight: (code, languageName) => {
       const language = hljs.getLanguage(languageName) ? languageName : 'plaintext';
@@ -305,7 +305,11 @@ export async function exportMarkdownPdf(inputPath, outputPath, options = {}) {
   const pdfOptions = styleConfig?.pdfOptions
     ?? await resolvePdfOptions(pdfOptionsPath || undefined);
   const content = await fs.readFile(inputPath, 'utf-8');
-  const html = await documentHtml(content);
+  // The PDF's title: the front matter's document_title, else the md's name
+  // without its extension. md-to-pdf left the title empty, so the browser
+  // used the page's URL (`localhost:<port>/.mdv-pdf-tmp….md#`).
+  const title = pdfSettings(content).document_title || path.basename(inputPath, path.extname(inputPath));
+  const html = await documentHtml(content, title);
   const settings = pageSettings({ stylesheetPath, styleConfig, pdfOptions });
 
   const server = await serveDocument(html, path.dirname(inputPath));

@@ -424,6 +424,25 @@ describe('PDF Export API', () => {
     }
   });
 
+  // Without document_title the title was the page's URL with its port
+  // (`localhost:<port>/.mdv-pdf-tmp….md#`, then `127.0.0.1:<port>/#`) —
+  // shown in the tab of a PDF opened in a browser. It is the md's name now.
+  it('exportMarkdownPdf: without document_title the PDF title is the md name, never the page URL', { timeout: PDF_TEST_TIMEOUT_MS }, async () => {
+    const { exportMarkdownPdf } = await import('../src/services/pdf.js');
+    const sourceDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-title-default-'));
+    try {
+      const mdPath = path.join(sourceDir, 'weekly-report.md');
+      await fs.writeFile(mdPath, '# Hi\n');
+      const outPath = path.join(sourceDir, 'out.pdf');
+      await exportMarkdownPdf(mdPath, outPath);
+      const title = /\/Title \(([^)]*)\)/.exec((await fs.readFile(outPath)).toString('latin1'))?.[1];
+      assert.strictEqual(title, 'weekly-report');
+      assert.doesNotMatch(title, /127\.0\.0\.1|localhost|:\d+/);
+    } finally {
+      await fs.rm(sourceDir, { recursive: true, force: true });
+    }
+  });
+
   // Regression: 0.5.15 codex round 3 [P2] — pid+Date.now() の temp 名が
   // 同一 ms 内 concurrent 呼出で衝突 → 別リクエストの input/output を上書き
   // する race。randomUUID 化されてればそれぞれ独立して動く
