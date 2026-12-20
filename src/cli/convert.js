@@ -9,7 +9,7 @@
  *   for argument validation) so bin/mdv.js's main() is the only exit point.
  * - The actual PDF-generation seams (exportMarpPdf / exportMarkdownPdf) are
  *   injectable so unit tests can verify routing/path decisions without
- *   invoking the real marp-cli / md-to-pdf binaries.
+ *   invoking the real marp-cli / browser.
  */
 
 import { realpathSync } from 'node:fs';
@@ -203,7 +203,7 @@ async function checkOutputPath(input, output) {
 /**
  * Convert markdown to PDF using the appropriate tool.
  * - Marp slides: use marp-cli (style option ignored)
- * - Regular markdown: use md-to-pdf with optional style preset
+ * - Regular markdown: the own renderer (services/pdf.js) with optional style preset
  *
  * Never calls process.exit(); returns an exit code.
  *

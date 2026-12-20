@@ -167,7 +167,7 @@ mdv pdf 04_提案/提案.md                            # 決めたスタイル�
 
 Markdown は CLI（`mdv pdf`）か画面の PDF ボタン（`Cmd+P`）で PDF にできます。どちらも上のスタイルの決まりで同じ CSS を使います。
 
-> **依存パッケージは optional 扱い** — `@marp-team/marp-cli` (Marp 用) と `md-to-pdf` (Plain Markdown 用) は `optionalDependencies`。デフォルト `npm install` でも入りますが、CI 等で `--omit=optional` 指定すると入りません。**PDF 機能を使うなら**:
+> **依存パッケージは optional 扱い** — `@marp-team/marp-cli` (Marp 用) と `marked`・`puppeteer` (Plain Markdown 用) は `optionalDependencies`。デフォルト `npm install` でも入りますが、CI 等で `--omit=optional` 指定すると入りません。**PDF 機能を使うなら**:
 > ```bash
 > npm install -g mdv-live  # 通常はこれで OK (optional も入る)
 > # CI などで --omit=optional する場合:

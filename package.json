@@ -65,7 +65,8 @@
   },
   "optionalDependencies": {
     "@marp-team/marp-cli": "^4.0.3",
-    "md-to-pdf": "^5.2.5"
+    "marked": "~4.3.0",
+    "puppeteer": "~26.1.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 // dogfood 2026-12-14 (0.6.21): `mdv pdf` clipped the right of a wide
 // box-drawing tree (the 271 copy pins `pre code { font-size:16.5px !important;
 // white-space:pre !important }` and `pre { overflow-x:auto !important }`).
-// The script md-to-pdf injects must shrink the code to the block's width at
+// The script the PDF page gets must shrink the code to the block's width at
 // print time — laid out on screen first, then narrower on paper.
 const SCRIPT = fileURLToPath(new URL('../../src/services/pdfFitWideCode.browser.js', import.meta.url));
 const WIDE = '├── ' + '長い木の枝'.repeat(30) + '【終わり】';

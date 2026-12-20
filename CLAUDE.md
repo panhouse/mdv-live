@@ -77,7 +77,7 @@ src/
 │   ├── marpNoteWriter.js       # pure function: splice a speaker note into raw markdown
 │   └── office.js               # xlsx/pptx/docx "vibe preview": OOXML unzip (fflate) + tolerant-regex text extraction
 ├── services/
-│   ├── pdf.js                  # PDF generation (marp-cli / md-to-pdf); shared by API + CLI
+│   ├── pdf.js                  # PDF generation (marp-cli / own marked+puppeteer); shared by API + CLI
 │   ├── changeJournal.js         # in-memory raw-content snapshot store keyed by content hash; backs /api/diff
 │   └── search.js                # full-text search implementation; backs /api/search
 ├── styles/                      # PDF style presets + resolution + example CSS/JSON
@@ -228,4 +228,4 @@ unknown keys warn and are ignored, not a hard error).
 - `fflate` — OOXML unzip for the Office "vibe preview" (`src/rendering/office.js`)
 - `highlight.js` — server-side theme lookup for PDF export syntax highlighting (`src/services/pdf.js`, `src/styles/index.js`); also vendored separately for the browser (see `src/static/vendor/`)
 - `open` — auto-launches the browser on `mdv` startup (disabled by `--no-browser`)
-- Optional (PDF export): `@marp-team/marp-cli`, `md-to-pdf`
+- Optional (PDF export): `@marp-team/marp-cli`, `marked` + `puppeteer` (document PDFs, `src/services/pdf.js`)

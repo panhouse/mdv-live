@@ -29,8 +29,10 @@ function isWritable(stat) {
  * @param {string} content   utf-8 string contents
  * @param {fs.Stats|null} originalStat  stat from prior fd.stat(); used to
  *   restore mode/uid/gid. Pass null for new files.
+ * @param {{newFileMode?: number}} [opts]  mode of the temp file when there
+ *   is no originalStat (the umask still applies). Default 0o600.
  */
-export async function atomicWrite(fullPath, content, originalStat) {
+export async function atomicWrite(fullPath, content, originalStat, { newFileMode = 0o600 } = {}) {
   if (originalStat && !isWritable(originalStat)) {
     throw mkError('READONLY', 'file is not writable');
   }
@@ -49,7 +51,7 @@ export async function atomicWrite(fullPath, content, originalStat) {
     tmpHandle = await fs.open(
       tmpPath,
       fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL,
-      0o600
+      newFileMode
     );
     tmpExists = true;
     await tmpHandle.writeFile(content, 'utf-8');

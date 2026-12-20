@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { pickBlock } from '../src/static/lib/blockPopout.js';
-import { looksLikeYaml, pdfInput, pdfSettings, pdfSource, readFrontMatter } from '../src/rendering/frontMatter.js';
+import { looksLikeYaml, pdfSettings, pdfSource, readFrontMatter } from '../src/rendering/frontMatter.js';
 import { renderMarkdown } from '../src/rendering/markdown.js';
 import { resolveAutoStyle } from '../src/styles/autoStyle.js';
 import { rememberStyle, resolveStyleOption } from '../src/styles/rememberStyle.js';
@@ -54,16 +54,14 @@ describe('review 0.6.20', () => {
     assert.ok(!fm.includes('A社') && fm.includes('# 本文'));
   });
 
-  // 0.6.20 took the whole front matter off before md-to-pdf saw it,
+  // 0.6.20 took the whole front matter off before the PDF was made,
   // so document_title (the PDF's title) and page_media_type: print (a
   // table's header row on every page) silently stopped working.
-  it('document_title / page_media_type of the md front matter reach md-to-pdf; nothing else does', () => {
-    const src = pdfInput('---\ncss: a.css\ndocument_title: 見積書｜A社\npage_media_type: print\nscript: evil.js\n---\n# 本文\n', '/x/fit.js');
-    const head = src.slice(0, src.indexOf('\n---\n') + 1);
-    assert.ok(head.includes('  - path: "/x/fit.js"\n'), head);
-    assert.ok(head.includes('document_title: "見積書｜A社"\n'), head);
-    assert.ok(head.includes('page_media_type: "print"\n'), head);
-    assert.ok(!src.includes('evil.js') && !src.includes('a.css'), src);
+  it('document_title / page_media_type of the md front matter reach the PDF; nothing else does', () => {
+    const md = '---\ncss: a.css\ndocument_title: 見積書｜A社\npage_media_type: print\nscript: evil.js\n---\n# 本文\n';
+    assert.deepStrictEqual(pdfSettings(md), { document_title: '見積書｜A社', page_media_type: 'print' });
+    const src = pdfSource(md);
+    assert.ok(!src.includes('evil.js') && !src.includes('a.css') && !src.includes('見積書'), src);
     assert.ok(src.endsWith('# 本文\n'));
     assert.deepStrictEqual(pdfSettings('---\npage_media_type: paper\n---\n# x\n'), {});
     assert.deepStrictEqual(pdfSettings('# no front matter\n'), {});

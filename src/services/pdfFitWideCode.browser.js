@@ -1,6 +1,6 @@
 /* global document, getComputedStyle */
 /*
- * Injected into the md-to-pdf page (0.6.21, dogfood 2026-12-14): a code
+ * Injected into the document PDF's page (0.6.21, dogfood 2026-12-14): a code
  * block wider than the page (a box-drawing tree) was clipped on the right of
  * the PDF — the browser prints the overflow hidden, so the text layer still
  * has it but nobody can see it. Like the present window, shrink the code to

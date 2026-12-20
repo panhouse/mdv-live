@@ -4,7 +4,7 @@
  * - positional input, `--css` alias, unknown options rejected
  * - `--json` one-line result on stdout
  *
- * PDF generation is mocked (no md-to-pdf / marp-cli). Each test names the
+ * PDF generation is mocked (no browser / marp-cli). Each test names the
  * regression it guards.
  */
 

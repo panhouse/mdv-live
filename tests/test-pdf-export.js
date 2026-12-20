@@ -3,7 +3,8 @@
  *
  * Web UI dispatch (in app.js print()):
  * - Marp file → server-side `marp-cli`
- * - Markdown with PDF options JSON applied → server-side `md-to-pdf` (this test path)
+ * - Markdown with PDF options JSON applied → server-side own renderer (marked +
+ *   puppeteer, src/services/pdf.js; md-to-pdf until 0.8.3) (this test path)
  * - Markdown with CSS-only or no Style → browser print dialog (window.print, no API call)
  * - サーバー endpoint 自体は 「JSON 有無に関わらず markdown を渡せば PDF を返す」
  *   実装 (CLI mdv convert / 直接 API call 経路で意味あり)
@@ -329,10 +330,10 @@ describe('PDF Export API', () => {
     }
   });
 
-  // Regression: md-to-pdf builds the page URL as relative(basedir, input)
-  // and its default basedir is the child's cwd (the real path). When the md
-  // is reached through a symlinked folder the two disagreed, relative images
-  // 404'd and the PDF still came out (ok:true) with broken-image icons.
+  // Regression: with md-to-pdf (until 0.8.3) a md reached through a
+  // symlinked folder printed broken-image icons for its relative images and
+  // still answered ok:true. The page server's root is now the md's folder as
+  // given, so the link path and the real path cannot disagree.
   it('exportMarkdownPdf keeps relative images when the folder is reached through a symlink', { timeout: PDF_TEST_TIMEOUT_MS }, async (t) => {
     const { exportMarkdownPdf } = await import('../src/services/pdf.js');
     const realDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-link-real-'));
@@ -359,6 +360,47 @@ describe('PDF Export API', () => {
     } finally {
       await fs.unlink(linkDir).catch(() => {});
       await fs.rm(realDir, { recursive: true, force: true });
+    }
+  });
+
+  // md-to-pdf needed a hidden copy of the md next to it: a md in a
+  // read-only folder could not be made into a PDF at all.
+  it('exportMarkdownPdf: a md in a read-only folder prints to another folder; the folder is untouched', { timeout: PDF_TEST_TIMEOUT_MS, skip: process.platform === 'win32' && 'chmod does not make a folder read-only on Windows' }, async () => {
+    const { exportMarkdownPdf } = await import('../src/services/pdf.js');
+    const top = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-readonly-'));
+    const src = path.join(top, 'src');
+    try {
+      await fs.mkdir(src);
+      await fs.writeFile(path.join(src, 'image.png'), makeRedPng(51, 21));
+      await fs.writeFile(path.join(src, 'doc.md'), '# Read only\n\n![x](image.png)\n');
+      await fs.chmod(src, 0o555);
+      const outPath = path.join(top, 'out', 'doc.pdf');
+      await fs.mkdir(path.dirname(outPath));
+      await exportMarkdownPdf(path.join(src, 'doc.md'), outPath);
+      const sizes = pdfImageSizes(await fs.readFile(outPath));
+      assert.ok(sizes.includes('51x21'), `the image must be in the PDF at 51x21; got [${sizes.join(', ')}]`);
+      assert.deepStrictEqual((await fs.readdir(src)).sort(), ['doc.md', 'image.png']);
+    } finally {
+      await fs.chmod(src, 0o755).catch(() => {});
+      await fs.rm(top, { recursive: true, force: true });
+    }
+  });
+
+  // A failed export must leave the PDF that was already there as it was
+  // (the new PDF goes to a temporary name and replaces it only when done).
+  it('exportMarkdownPdf: a failure while printing keeps the earlier PDF and leaves no temp file', { timeout: PDF_TEST_TIMEOUT_MS }, async () => {
+    const { exportMarkdownPdf } = await import('../src/services/pdf.js');
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-keep-'));
+    try {
+      const mdPath = path.join(dir, 'doc.md');
+      await fs.writeFile(mdPath, '# Keep\n');
+      const outPath = path.join(dir, 'doc.pdf');
+      await fs.writeFile(outPath, 'EARLIER PDF');
+      await assert.rejects(exportMarkdownPdf(mdPath, outPath, { styleConfig: { pdfOptions: { format: 'no-such-paper' } } }));
+      assert.strictEqual(await fs.readFile(outPath, 'utf-8'), 'EARLIER PDF');
+      assert.deepStrictEqual((await fs.readdir(dir)).sort(), ['doc.md', 'doc.pdf']);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
     }
   });
 
@@ -414,7 +456,7 @@ describe('PDF Export API', () => {
     }
   });
 
-  it('POST /api/pdf/export returns application/pdf for plain markdown (md-to-pdf path)', { timeout: PDF_TEST_TIMEOUT_MS }, async () => {
+  it('POST /api/pdf/export returns application/pdf for plain markdown (document path)', { timeout: PDF_TEST_TIMEOUT_MS }, async () => {
     const res = await fetch(`${ctx.baseUrl}/api/pdf/export`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },

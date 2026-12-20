@@ -6,7 +6,9 @@
  *   両方が同じ実装を共有することで、bug fix・security check・hoist 対応・
  *   stdin pipe ハング対応・workspace 汚染回避ロジックを 1 箇所に集める
  * - Marp は `@marp-team/marp-cli` (optionalDependency)
- * - Plain markdown は `md-to-pdf` (optionalDependency: 0.5.15 で降格)
+ * - Plain markdown は自前 (0.8.x): `marked` で HTML を作り、`puppeteer` で
+ *   印刷する (どちらも optionalDependency)。0.8.3 まで使っていた md-to-pdf
+ *   5.2.5 と同じ部品・同じ順で組むので、PDF の見た目は変わらない
  * - どちらも欠如時は `PDF_TOOL_UNAVAILABLE` code を投げ、caller 側で
  *   ユーザー向けメッセージに変換 (HTTP 503 / CLI exit 1)
  */
@@ -14,24 +16,29 @@
 import { spawn } from 'child_process';
 import { randomUUID } from 'crypto';
 import fs from 'fs/promises';
+import http from 'http';
 import path from 'path';
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
+import mime from 'mime-types';
 import { resolvePdfOptions } from '../styles/index.js';
-import { pdfInput } from '../rendering/frontMatter.js';
+import { pdfSettings, pdfSource } from '../rendering/frontMatter.js';
 import { deckWithStyle } from '../rendering/marpitAdapter.js';
+import { atomicWrite } from '../utils/atomicWrite.js';
+import { escapeHtml } from '../utils/html.js';
+import { resolveWithinRoot } from '../utils/path.js';
 
 const require = createRequire(import.meta.url);
 
-const highlightStylesheet = path.resolve(
-  path.dirname(require.resolve('highlight.js')),
-  '..',
-  'styles',
-  'atom-one-dark.css',
-);
+const HIGHLIGHT_STYLES_DIR = path.resolve(path.dirname(require.resolve('highlight.js')), '..', 'styles');
+const highlightStylesheet = path.join(HIGHLIGHT_STYLES_DIR, 'atom-one-dark.css');
 
-// Runs in the md-to-pdf page: wide code shrinks to the page instead of being clipped.
+// Runs in the page: wide code shrinks to the page instead of being clipped.
 const FIT_WIDE_CODE_SCRIPT = fileURLToPath(new URL('./pdfFitWideCode.browser.js', import.meta.url));
+// The stylesheet of a document with no style (md-to-pdf's markdown.css).
+const DEFAULT_STYLESHEET = fileURLToPath(new URL('./pdfMarkdown.css', import.meta.url));
+// md-to-pdf's default highlight.js theme.
+const DEFAULT_HIGHLIGHT_STYLE = 'github';
 
 const PDF_EXPORT_TIMEOUT_MS = 180000;
 
@@ -72,9 +79,9 @@ export function resolvePkgBin(pkgName, binName) {
 /**
  * Spawn a PDF tool with stdin closed.
  *
- * 注意: execFile は stdio オプションを受け付けない (Node 仕様)。md-to-pdf は
- * 内部で get-stdin を呼ぶため、stdin が pipe のままだと EOF を永遠に待ち続けて
- * ハングする。spawn で stdin を 'ignore' (= /dev/null) に明示的に縛る。
+ * 注意: execFile は stdio オプションを受け付けない (Node 仕様)。PDF の CLI が
+ * stdin を読むと、pipe のままでは EOF を永遠に待ち続けてハングする
+ * (0.5.8 の md-to-pdf)。spawn で stdin を 'ignore' (= /dev/null) に明示的に縛る。
  */
 function runPdfTool(bin, args, { cwd } = {}) {
   return new Promise((resolve, reject) => {
@@ -112,28 +119,175 @@ function runPdfTool(bin, args, { cwd } = {}) {
 }
 
 /**
- * Export a regular markdown document with md-to-pdf.
+ * Load an optional PDF package, or throw `PDF_TOOL_UNAVAILABLE`.
+ * Loaded when a PDF is made, never at import time (0.5.11: a missing
+ * optional dependency must not break the server's start).
+ */
+async function loadOptional(pkgName) {
+  try {
+    require.resolve(`${pkgName}/package.json`);
+  } catch (err) {
+    const e = new Error(`${pkgName} is not installed.`);
+    e.code = 'PDF_TOOL_UNAVAILABLE';
+    e.cause = err;
+    throw e;
+  }
+  return import(pkgName);
+}
+
+/** A CSS-like margin string ("10mm 20mm") → puppeteer's object (md-to-pdf's getMarginObject). */
+function marginObject(margin) {
+  const [top, right, bottom, left, ...rest] = margin.split(' ');
+  if (rest.length > 0) throw new Error(`invalid margin input "${margin}": can have max 4 values.`);
+  if (left) return { top, right, bottom, left };
+  if (bottom) return { top, right, bottom, left: right };
+  if (right) return { top, right, bottom: top, left: right };
+  return top ? { top, right: top, bottom: top, left: top } : undefined;
+}
+
+/**
+ * What goes into the page, in md-to-pdf 5.2.5's CLI order: the stylesheets
+ * (a style's own list replaces the default markdown.css), then the
+ * highlight theme (once), the inline CSS, the script.
+ * @returns {{stylesheets: string[], css: string, pdfOptions: object}}
+ */
+function pageSettings({ stylesheetPath, styleConfig, pdfOptions }) {
+  let stylesheets = [DEFAULT_STYLESHEET];
+  let highlightStyle = DEFAULT_HIGHLIGHT_STYLE;
+  let css = '';
+  if (styleConfig) {
+    const given = styleConfig.stylesheets ?? (styleConfig.stylesheet ? [styleConfig.stylesheet] : []);
+    if (given.length) stylesheets = given;
+    if (styleConfig.highlightStyle) highlightStyle = styleConfig.highlightStyle;
+    css = styleConfig.css || '';
+  } else if (stylesheetPath) {
+    stylesheets = [highlightStylesheet, stylesheetPath];
+    highlightStyle = 'atom-one-dark';
+  }
+  stylesheets = [...new Set([...stylesheets, path.join(HIGHLIGHT_STYLES_DIR, `${highlightStyle}.css`)])];
+  const options = { ...pdfOptions };
+  if (typeof options.margin === 'string') options.margin = marginObject(options.margin);
+  return { stylesheets, css, pdfOptions: options };
+}
+
+/**
+ * The HTML of a document (md-to-pdf 5.2.5's getHtml + getMarked): marked 4
+ * with highlight.js on code and the `hljs ` class prefix.
+ */
+async function documentHtml(content) {
+  const [{ marked }, { default: hljs }] = await Promise.all([loadOptional('marked'), import('highlight.js')]);
+  const { document_title: title = '' } = pdfSettings(content);
+  const body = marked.parse(pdfSource(content), {
+    highlight: (code, languageName) => {
+      const language = hljs.getLanguage(languageName) ? languageName : 'plaintext';
+      return hljs.highlight(code, { language }).value;
+    },
+    langPrefix: 'hljs ',
+  });
+  return `<!DOCTYPE html>
+<html>
+	<head><title>${escapeHtml(title)}</title><meta charset="utf-8"></head>
+	<body class="">
+		${body}
+	</body>
+</html>
+`;
+}
+
+/**
+ * A server on 127.0.0.1 (this computer only) for the page: `/` is the
+ * document, any other path a file inside `baseDir` (resolveWithinRoot — no
+ * `..`, no link out of the folder). Nothing is written to the folder.
+ * @returns {Promise<{origin: string, close: () => Promise<void>}>}
+ */
+export async function serveDocument(html, baseDir) {
+  const server = http.createServer(async (req, res) => {
+    try {
+      const { pathname } = new URL(req.url, 'http://127.0.0.1');
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405).end();
+        return;
+      }
+      if (pathname === '/') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(req.method === 'HEAD' ? undefined : html);
+        return;
+      }
+      let rel;
+      try { rel = decodeURIComponent(pathname).replace(/^\/+/, ''); } catch {
+        res.writeHead(400).end();
+        return;
+      }
+      const { valid, fullPath } = await resolveWithinRoot(rel, baseDir);
+      const stat = valid ? await fs.stat(fullPath).catch(() => null) : null;
+      if (!stat?.isFile()) {
+        res.writeHead(valid ? 404 : 403).end();
+        return;
+      }
+      const data = await fs.readFile(fullPath);
+      res.writeHead(200, { 'Content-Type': mime.contentType(path.basename(fullPath)) || 'application/octet-stream' })
+        .end(req.method === 'HEAD' ? undefined : data);
+    } catch {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    }
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  return {
+    origin: `http://127.0.0.1:${server.address().port}`,
+    close: () => new Promise((resolve) => {
+      server.closeAllConnections();
+      server.close(() => resolve());
+    }),
+  };
+}
+
+/**
+ * Print the page the way md-to-pdf 5.2.5 did (generateOutput): open it,
+ * add the stylesheets / inline CSS / script, wait for the network to be
+ * idle, then print with the page's media type.
+ */
+async function printDocument(puppeteer, url, { stylesheets, css, pdfOptions, mediaType }) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`PDF export timed out after ${PDF_EXPORT_TIMEOUT_MS / 1000}s`)), PDF_EXPORT_TIMEOUT_MS);
+  });
+  const launching = puppeteer.launch({});
+  const print = async () => {
+    const page = await (await launching).newPage();
+    await page.goto(url);
+    for (const stylesheet of stylesheets) {
+      await page.addStyleTag({ path: stylesheet });
+    }
+    if (css) await page.addStyleTag({ content: css });
+    await page.addScriptTag({ path: FIT_WIDE_CODE_SCRIPT });
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: 'networkidle0' }),
+      page.evaluate(() => globalThis.history.pushState(undefined, '', '#')),
+    ]);
+    await page.emulateMediaType(mediaType);
+    return page.pdf(pdfOptions);
+  };
+  try {
+    return await Promise.race([print(), timeout]);
+  } finally {
+    clearTimeout(timer);
+    // closed on every way out (a failure, the timeout): no Chrome is left
+    const browser = await launching.catch(() => null);
+    if (browser) await browser.close().catch(() => {});
+  }
+}
+
+/**
+ * Export a regular markdown document as a PDF.
  *
- * 課題:
- *  - md-to-pdf CLI は出力ファイルを **ソース隣に同名 .pdf で書く** 仕様
- *    (例: foo.md → foo.pdf next to source)。既存の foo.pdf を上書きしないこと
- *  - 同時に、`![logo](images/logo.png)` のような **相対 asset 参照** を解決
- *    するためには md-to-pdf を **source dir で実行** する必要がある
- *    (`--basedir` を別dir にすると md-to-pdf が input path から URL を逆算
- *    して basedir 外と判定し asset がロードされない、codex round 2 P2。
- *    `--basedir` は隠し md と同じ文字列の source dir を渡す＝symlink 経由の
- *    道筋でも、cwd の実体パスとずれて asset が 404 にならない)
- *
- * 解決:
- *  - source dir 内に **隠し一意名 (`.mdv-pdf-tmp.<stamp>.md`)** で copy 配置
- *  - md-to-pdf を source dir で実行 → 隠しPDFが source dir に生まれる
- *  - その隠し PDF を outputPath に rename
- *  - finally で隠し md / 隠し pdf を確実に削除 (source dir 残留物ゼロ)
- *
- * 副作用 / 制約:
- *  - source dir に書き込み権が必要 (read-only dir では fs.copyFile が
- *    EACCES/EROFS で throw → caller 側で 503/exit 1 を返す扱いに任せる)
- *  - 一意名 + mdv prefix なので既存ファイル衝突なし
+ * The page comes from our own server on 127.0.0.1 with the md's folder as
+ * its root, so relative images (`![logo](images/logo.png)`) load and
+ * nothing is written next to the md (a read-only folder works). The PDF is
+ * written next to `outputPath` under a temporary name and then put in its
+ * place (atomicWrite) — a failed export leaves an earlier PDF there as it was.
  *
  * @param {string} inputPath - Source markdown file (absolute).
  * @param {string} outputPath - Destination PDF file (absolute).
@@ -147,60 +301,24 @@ function runPdfTool(bin, args, { cwd } = {}) {
 export async function exportMarkdownPdf(inputPath, outputPath, options = {}) {
   const { stylesheetPath = null, pdfOptionsPath = null, styleConfig = null } = options;
 
-  const mdToPdfBin = resolvePkgBin('md-to-pdf', 'md-to-pdf');
+  const { default: puppeteer } = await loadOptional('puppeteer');
   const pdfOptions = styleConfig?.pdfOptions
     ?? await resolvePdfOptions(pdfOptionsPath || undefined);
+  const content = await fs.readFile(inputPath, 'utf-8');
+  const html = await documentHtml(content);
+  const settings = pageSettings({ stylesheetPath, styleConfig, pdfOptions });
 
-  const sourceDir = path.dirname(inputPath);
-  const ext = path.extname(inputPath); // .md / .markdown
-  // randomUUID で temp 名を一意に。process.pid + Date.now() だと同一 ms の
-  // concurrent 呼出 (例: 並行 /api/pdf/export) で衝突して別リクエストの
-  // 入力/出力を上書きする race があった (codex round 3 P2)
-  const stamp = `${process.pid}-${randomUUID()}`;
-  const tempSourcePath = path.join(sourceDir, `.mdv-pdf-tmp.${stamp}${ext}`);
-  const tempPdfPath = tempSourcePath.replace(/\.(md|markdown)$/i, '.pdf');
-
+  const server = await serveDocument(html, path.dirname(inputPath));
+  let pdf;
   try {
-    // 0.6.20: the same front matter rule as the screen (rendering/frontMatter.js)
-    // 0.6.21: our own front matter (the md's own is already blanked by
-    // pdfSource) carries the script that shrinks wide code to the page.
-    // document_title / page_media_type from the md's front matter
-    // are carried over (pdfInput) — 0.6.20 had dropped them with the rest.
-    await fs.writeFile(tempSourcePath, pdfInput(await fs.readFile(inputPath, 'utf-8'), FIT_WIDE_CODE_SCRIPT));
-
-    // --basedir: md-to-pdf builds the page URL as relative(basedir, input).
-    // Its default basedir is the child's process.cwd(), which is the real
-    // path; when sourceDir reaches the file through a symlink the two
-    // disagree and relative images 404. Same string as tempSourcePath's dir.
-    const args = [tempSourcePath, '--basedir', sourceDir, '--pdf-options', JSON.stringify(pdfOptions)];
-
-    // CLI 経路: styleConfig (resolveStyle 済み) を優先
-    if (styleConfig) {
-      const stylesheetPaths = styleConfig.stylesheets
-        ?? (styleConfig.stylesheet ? [styleConfig.stylesheet] : []);
-      for (const ssPath of stylesheetPaths) {
-        args.push('--stylesheet', ssPath);
-      }
-      if (styleConfig.highlightStyle) {
-        args.push('--highlight-style', styleConfig.highlightStyle);
-      }
-      if (styleConfig.css) {
-        args.push('--css', styleConfig.css);
-      }
-    } else if (stylesheetPath) {
-      // Web UI 経路: 単一 CSS path + デフォルト highlight
-      args.push('--stylesheet', highlightStylesheet);
-      args.push('--stylesheet', stylesheetPath);
-      args.push('--highlight-style', 'atom-one-dark');
-    }
-
-    await runPdfTool(mdToPdfBin, args, { cwd: sourceDir });
-    await fs.rename(tempPdfPath, outputPath);
+    pdf = await printDocument(puppeteer, `${server.origin}/`, {
+      ...settings,
+      mediaType: pdfSettings(content).page_media_type || 'screen',
+    });
   } finally {
-    // 隠し md / 隠し pdf を確実に削除 (例外発生時も cleanup)
-    await fs.unlink(tempSourcePath).catch(() => {});
-    await fs.unlink(tempPdfPath).catch(() => {});
+    await server.close();
   }
+  await atomicWrite(outputPath, Buffer.from(pdf), null, { newFileMode: 0o666 });
 }
 
 /**

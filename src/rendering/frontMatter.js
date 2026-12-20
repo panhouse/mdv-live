@@ -76,10 +76,10 @@ export function readFrontMatter(content) {
 }
 
 /**
- * The text handed to md-to-pdf (0.6.20): it reads any top `---` block as
- * front matter (gray-matter) and drops it. Make the PDF follow the screen:
- * our front matter → blanked; a top `---` block that is body text → one
- * leading blank line, so md-to-pdf does not take it for settings.
+ * The markdown a document PDF is made from (0.6.20): the PDF follows the
+ * screen — our front matter → blanked; a top `---` block that is body text
+ * → kept, after one leading blank line (md-to-pdf, used until 0.8.3, would
+ * otherwise have taken it for settings; the output is the same either way).
  */
 export function pdfSource(content) {
   const text = String(content || '');
@@ -88,13 +88,12 @@ export function pdfSource(content) {
 }
 
 /**
- * The md-to-pdf settings a document's own front matter may still set.
- * pdfSource() blanks the whole front matter, so since 0.6.20
- * `document_title:` (the PDF's title — otherwise `localhost:<port>/.mdv-pdf-tmp…`)
- * and `page_media_type: print` (repeats a table's header row on every page)
- * silently stopped reaching md-to-pdf. Only these two are passed on:
- * anything else md-to-pdf understands (script, stylesheet, launch_options …)
- * must not be settable from a document.
+ * The PDF settings a document's own front matter may set.
+ * pdfSource() blanks the whole front matter; 0.6.20 also lost
+ * `document_title:` (the PDF's title) and `page_media_type: print`
+ * (repeats a table's header row on every page) that way. Only these two are
+ * read: nothing else (a script, a stylesheet, browser options …) can be set
+ * from a document.
  * @returns {{document_title?: string, page_media_type?: 'print'|'screen'}}
  */
 export function pdfSettings(content) {
@@ -103,14 +102,4 @@ export function pdfSettings(content) {
   if (fm.document_title) out.document_title = fm.document_title;
   if (fm.page_media_type === 'print' || fm.page_media_type === 'screen') out.page_media_type = fm.page_media_type;
   return out;
-}
-
-/**
- * The whole text handed to md-to-pdf: mdv's own front matter (the script
- * that shrinks wide code to the page + pdfSettings) followed by pdfSource().
- * Values are JSON strings — valid YAML, nothing to escape by hand.
- */
-export function pdfInput(content, scriptPath) {
-  const settings = Object.entries(pdfSettings(content)).map(([k, v]) => `${k}: ${JSON.stringify(v)}\n`).join('');
-  return `---\nscript:\n  - path: ${JSON.stringify(scriptPath)}\n${settings}---\n` + pdfSource(content);
 }
