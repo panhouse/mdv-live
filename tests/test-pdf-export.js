@@ -28,6 +28,7 @@ import zlib from 'node:zlib';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
+import { link } from './helpers/links.js';
 import { startTestServer } from './helpers/server.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -339,15 +340,7 @@ describe('PDF Export API', () => {
     const realDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-link-real-'));
     const linkDir = `${realDir}-link`;
     try {
-      try {
-        await fs.symlink(realDir, linkDir, 'dir');
-      } catch (err) {
-        if (err.code === 'EPERM' || err.code === 'EACCES') {
-          t.skip(`cannot create a directory symlink here (${err.code}); the symlinked-folder case is not checked`);
-          return;
-        }
-        throw err;
-      }
+      if (!await link(t, realDir, linkDir)) return;
       await fs.writeFile(path.join(realDir, 'pic.png'), makeRedPng(300, 120));
       await fs.writeFile(path.join(realDir, 'doc.md'), '# Hi\n\n![alt](./pic.png)\n');
       const outPath = path.join(realDir, 'out.pdf');

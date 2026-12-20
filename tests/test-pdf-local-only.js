@@ -17,14 +17,17 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
+import { link } from './helpers/links.js';
+
 const PDF_TEST_TIMEOUT_MS = 60000;
 
-function hasLsof() {
+function noLsof() {
+  if (process.platform === 'win32') return 'Windows has no lsof to list the listening ports';
   try {
     execFileSync('lsof', ['-v'], { stdio: 'ignore' });
-    return true;
+    return false;
   } catch (err) {
-    return err.code !== 'ENOENT';
+    return err.code === 'ENOENT' && 'lsof is not installed';
   }
 }
 
@@ -71,7 +74,7 @@ function get(origin, rawPath) {
 }
 
 describe('document PDF: the page server is local-only', () => {
-  it('making a PDF adds no listener outside this computer', { timeout: PDF_TEST_TIMEOUT_MS, skip: !hasLsof() && 'lsof is not available' }, async () => {
+  it('making a PDF adds no listener outside this computer', { timeout: PDF_TEST_TIMEOUT_MS, skip: noLsof() }, async () => {
     const { exportMarkdownPdf } = await import('../src/services/pdf.js');
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-listen-'));
     try {
@@ -94,20 +97,15 @@ describe('document PDF: the page server is local-only', () => {
     }
   });
 
-  it('serves the document and the folder\'s files, nothing outside the folder', async () => {
+  it('serves the document and the folder\'s files, nothing outside the folder', async (t) => {
     const { serveDocument } = await import('../src/services/pdf.js');
     const top = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-serve-'));
     const dir = path.join(top, 'doc');
     await fs.mkdir(path.join(dir, 'img'), { recursive: true });
     await fs.writeFile(path.join(dir, 'img', 'a.png'), 'PNGDATA');
     await fs.writeFile(path.join(top, 'secret.txt'), 'SECRET-OUTSIDE');
-    let linked = true;
-    try {
-      await fs.symlink(path.join(top, 'secret.txt'), path.join(dir, 'link.txt'));
-    } catch (err) {
-      if (err.code !== 'EPERM') throw err;
-      linked = false; // no symlink permission (Windows): the link case is not checked
-    }
+    // a folder inside that leads out (a junction on Windows without the link right)
+    if (!await link(t, top, path.join(dir, 'out'))) return;
     const server = await serveDocument('<p>DOC</p>', dir);
     try {
       assert.match(server.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -116,7 +114,7 @@ describe('document PDF: the page server is local-only', () => {
       assert.strictEqual(img.status, 200);
       assert.strictEqual(img.body, 'PNGDATA');
       const outside = ['/../secret.txt', '/%2e%2e/secret.txt', '/img/%2e%2e/%2e%2e/secret.txt', '/..%2fsecret.txt', `/${encodeURIComponent(path.join(top, 'secret.txt'))}`];
-      if (linked) outside.push('/link.txt');
+      outside.push('/out/secret.txt');
       for (const p of outside) {
         const res = await get(server.origin, p);
         assert.ok(res.status >= 400, `${p} answered ${res.status}`);
