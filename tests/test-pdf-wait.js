@@ -16,6 +16,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { performance } from 'node:perf_hooks';
 import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
 
@@ -115,6 +116,30 @@ describe('document PDF waits for slow images and fonts', () => {
     assert.ok(sizes.includes('91x37'), `the slow <img> must be in the PDF at 91x37; got [${sizes.join(', ')}]`);
     assert.ok(sizes.includes('67x23'), `the slow lazy <img> must be in the PDF at 67x23; got [${sizes.join(', ')}]`);
     assert.ok(sizes.includes('83x29'), `the slow background must be in the PDF at 83x29; got [${sizes.join(', ')}]`);
+  });
+
+  // Making a lazy image eager in place (`img.loading = 'eager'`) loaded it,
+  // but page.pdf then took about 2 s longer (seen on macOS; not on Linux).
+  // Compared with the same md without `loading="lazy"` (a ratio, not
+  // seconds: the machine sets those).
+  it('a lazy image below the first screen does not slow the PDF down', { timeout: PDF_TEST_TIMEOUT_MS }, async () => {
+    const { exportMarkdownPdf } = await import('../src/services/pdf.js');
+    await fs.writeFile(path.join(dir, 'fast.png'), makePng(41, 17));
+    const time = async (name, attrs) => {
+      const md = path.join(dir, `${name}.md`);
+      await fs.writeFile(md, `# Timing\n\n<div style="height:3000px"></div>\n\n<img ${attrs}src="fast.png">\n`);
+      let best = Infinity;
+      for (let i = 0; i < 2; i++) {
+        const t = performance.now();
+        await exportMarkdownPdf(md, path.join(dir, `${name}.pdf`));
+        best = Math.min(best, performance.now() - t);
+      }
+      return best;
+    };
+    const plain = await time('plain', '');
+    const lazy = await time('lazy', 'loading="lazy" ');
+    assert.ok(pdfImageSizes(await fs.readFile(path.join(dir, 'lazy.pdf'))).includes('41x17'), 'the lazy image is in the PDF');
+    assert.ok(lazy < plain * 2, `with a lazy image ${Math.round(lazy)} ms, without ${Math.round(plain)} ms`);
   });
 
   // The font is named in the style's CSS, added after the page's load event.

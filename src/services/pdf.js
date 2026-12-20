@@ -250,7 +250,7 @@ export async function serveDocument(html, baseDir) {
 /* global document, Document, getComputedStyle, Image */
 /**
  * Runs in the page: resolves once the fonts and every image the page shows
- * have arrived — `<img>` (lazy ones made eager) and the `url(...)` images of
+ * have arrived — `<img>` (lazy ones swapped for eager copies) and the `url(...)` images of
  * CSS backgrounds, list markers, border images and `content`, on elements
  * and their ::before / ::after. A failed image counts as arrived (it prints
  * as the browser shows it). `@import`ed CSS is already in by then: the page
@@ -278,8 +278,16 @@ async function pageSettled() {
       img.addEventListener('error', resolve, { once: true });
     }));
     const waits = [];
-    for (const img of all('img')) {
-      if (img.loading === 'lazy') img.loading = 'eager';
+    for (let img of all('img')) {
+      if (img.loading === 'lazy') {
+        // A copy without `loading`, not `img.loading = 'eager'`: an image
+        // that started lazy made page.pdf about 2 s slower even once loaded
+        // (seen on macOS).
+        const eager = img.cloneNode(true);
+        eager.removeAttribute('loading');
+        img.replaceWith(eager);
+        img = eager;
+      }
       waits.push(arrived(img));
     }
     const urls = new Set();
