@@ -166,6 +166,9 @@ function pageSettings({ stylesheetPath, styleConfig, pdfOptions }) {
   }
   stylesheets = [...new Set([...stylesheets, path.join(HIGHLIGHT_STYLES_DIR, `${highlightStyle}.css`)])];
   const options = { ...pdfOptions };
+  // The PDF is written in one place only (atomicWrite on outputPath): a `path`
+  // here would make the browser write it too — onto the md if it named the md.
+  delete options.path;
   if (typeof options.margin === 'string') options.margin = marginObject(options.margin);
   return { stylesheets, css, pdfOptions: options };
 }
