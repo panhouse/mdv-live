@@ -82,7 +82,13 @@ function setupApiRoutes(app, options) {
 
   // Shuts the process down — same Origin/Host guard as the marpNote
   // mutation routes (see the app.locals contract note in createMdvServer).
+  // `?pid=<n>` (mdv -k without lsof, src/cli/serverRegistry.js): stop only
+  // if this is process <n> — another server that took the port since it was
+  // found stays up. Without it (the screen's button) it stops as before.
   app.post('/api/shutdown', makeOriginGuard(), (req, res) => {
+    if (req.query.pid !== undefined && String(req.query.pid) !== String(process.pid)) {
+      return sendError(res, mkError('PID_MISMATCH', 'this server is not the process asked to stop'));
+    }
     res.json({ success: true });
     setTimeout(() => process.exit(0), 100);
   });

@@ -570,7 +570,8 @@ describe('cli/serverRegistry: lsof cannot be run (Windows, or no lsof)', () => {
     it('-k <its PID> stops it with its /api/shutdown, not kill() (win32)', async () => {
       let called = false;
       const { code, printed } = await kill(String(srv.child.pid), false, {
-        exec: neverExec, platform: 'win32', startPort: srv.port, span: 1, kill: () => { called = true; },
+        // signal 0 only asks whether this process may signal it (the owner check)
+        exec: neverExec, platform: 'win32', startPort: srv.port, span: 1, kill: (p, sig) => { if (sig !== 0) called = true; },
       });
       assert.strictEqual(code, 0, printed);
       assert.strictEqual(called, false);
@@ -586,7 +587,7 @@ describe('cli/serverRegistry: lsof cannot be run (Windows, or no lsof)', () => {
     it('-k -a stops the server with its /api/shutdown, not kill()', async () => {
       let called = false;
       const { code, printed } = await kill(null, true, {
-        exec: noLsof, platform: 'darwin', startPort: srv.port, span: 1, kill: () => { called = true; },
+        exec: noLsof, platform: 'darwin', startPort: srv.port, span: 1, kill: (p, sig) => { if (sig !== 0) called = true; },
       });
       assert.doesNotMatch(printed, /ありません/);
       assert.strictEqual(code, 0, printed);
@@ -625,6 +626,151 @@ describe('cli/serverRegistry: lsof cannot be run (Windows, or no lsof)', () => {
       });
       assert.strictEqual(code, 1);
       assert.match(printed, /確かめられない/);
+    });
+  });
+  /** A fake server on 127.0.0.1 answering /api/info with `info`; counts POST /api/shutdown. */
+  async function fakeServer(info, shutdownAnswer = { status: 200, body: { success: true } }) {
+    const srv = { posts: [] };
+    srv.http = http.createServer((req, res) => {
+      res.setHeader('Content-Type', 'application/json');
+      if (req.method === 'POST' && req.url.startsWith('/api/shutdown')) {
+        srv.posts.push(req.url);
+        res.statusCode = shutdownAnswer.status;
+        res.end(JSON.stringify(shutdownAnswer.body));
+        return;
+      }
+      res.end(JSON.stringify(info));
+    });
+    await new Promise((resolve) => srv.http.listen(0, '127.0.0.1', resolve));
+    srv.port = srv.http.address().port;
+    srv.close = () => new Promise((r) => srv.http.close(r));
+    return srv;
+  }
+
+  // Review (2): another program answering /api/info with a rootPath and a
+  // version (no serverId) and stopping itself on POST /api/shutdown was
+  // listed and stopped. The lsof path's isMdvInfo judgement applies here too.
+  describe('an answer without a serverId is not an mdv', () => {
+    let other;
+    before(async () => { other = await fakeServer({ rootPath: '/tmp', version: '1.0', pid: process.pid }); });
+    after(async () => { await other.close(); });
+
+    it('-l does not list it (win32)', async () => {
+      let printed;
+      await withCapturedConsole(async (lines) => {
+        await listServers(neverExec, undefined, { platform: 'win32', startPort: other.port, span: 1 });
+        printed = lines.join('\n');
+      });
+      assert.doesNotMatch(printed, new RegExp(`\\s${other.port}\\s`), printed);
+      assert.match(printed, /見つかりませんでした/);
+    });
+
+    it('-k -a never calls its /api/shutdown (win32)', async () => {
+      await kill(null, true, { exec: neverExec, platform: 'win32', startPort: other.port, span: 1, kill: () => {} });
+      await kill(String(process.pid), false, { exec: neverExec, platform: 'win32', startPort: other.port, span: 1, kill: () => {} });
+      assert.deepStrictEqual(other.posts, []);
+    });
+  });
+
+  // Review (1): on a shared machine without lsof, user B's `mdv -k -a`
+  // stopped user A's server over HTTP (kill() would have failed with EPERM).
+  // A server is stopped only when this process may signal its pid.
+  describe('a server whose pid this process may not signal (another user\'s)', () => {
+    let srv;
+    before(async () => { srv = await spawnServer(); });
+    after(async () => { await srv.stop(); });
+    const eperm = (pid, sig) => {
+      if (sig === 0) throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
+      throw new Error('kill() must not send a real signal here');
+    };
+
+    it('-k -a does not stop it, says why, exit 1 (win32)', async () => {
+      const { code, printed } = await kill(null, true, { exec: neverExec, platform: 'win32', startPort: srv.port, span: 1, kill: eperm });
+      assert.strictEqual(code, 1, printed);
+      assert.match(printed, /別のユーザー/);
+      await new Promise((r) => setTimeout(r, 300));
+      assert.strictEqual(srv.child.exitCode, null);
+    });
+
+    it('-k <its PID> does not stop it, says why, exit 1 (win32)', async () => {
+      const { code, printed } = await kill(String(srv.child.pid), false, { exec: neverExec, platform: 'win32', startPort: srv.port, span: 1, kill: eperm });
+      assert.strictEqual(code, 1, printed);
+      assert.match(printed, /別のユーザー/);
+      await new Promise((r) => setTimeout(r, 300));
+      assert.strictEqual(srv.child.exitCode, null);
+    });
+  });
+
+  describe('-k -a and a server that does not say its PID', () => {
+    let old;
+    before(async () => { old = await fakeServer({ rootPath: os.tmpdir(), version: '0.8.3', serverId: 'old' }); });
+    after(async () => { await old.close(); });
+
+    it('is not stopped (no owner check is possible); the reason names Ctrl+C; exit 1', async () => {
+      const { code, printed } = await kill(null, true, { exec: neverExec, platform: 'win32', startPort: old.port, span: 1, kill: () => {} });
+      assert.strictEqual(code, 1, printed);
+      assert.match(printed, /Ctrl\+C/);
+      assert.deepStrictEqual(old.posts, []);
+    });
+  });
+
+  // Review (3): the PID was matched when the servers were found, the stop
+  // was sent by port only — a server that took the port meanwhile stopped.
+  describe('the stop names the pid, and a server that is another pid refuses it', () => {
+    it('-k <PID>: a PID_MISMATCH answer is reported as "replaced", not stopped, exit 1', async () => {
+      const swapped = await fakeServer({ rootPath: os.tmpdir(), version: '9.9.9', serverId: 'b', pid: 424242 },
+        { status: 409, body: { ok: false, code: 'PID_MISMATCH', error: 'this server is not the process asked to stop' } });
+      try {
+        const { code, printed } = await kill('424242', false, { exec: neverExec, platform: 'win32', startPort: swapped.port, span: 1, kill: () => {} });
+        assert.strictEqual(code, 1, printed);
+        assert.match(printed, /入れ替わった/);
+        assert.deepStrictEqual(swapped.posts, ['/api/shutdown?pid=424242']);
+      } finally {
+        await swapped.close();
+      }
+    });
+
+    /** POST /api/shutdown through the guard (Host / Origin of the port). */
+    function post(port, query) {
+      return new Promise((resolve, reject) => {
+        const req = http.request({
+          host: '127.0.0.1', port, method: 'POST', path: `/api/shutdown${query}`,
+          headers: { Host: `localhost:${port}`, Origin: `http://localhost:${port}`, 'Content-Length': 0 },
+        }, (res) => {
+          let body = '';
+          res.on('data', (d) => { body += d; });
+          res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(body) }));
+        });
+        req.on('error', reject);
+        req.end();
+      });
+    }
+
+    it('the server: ?pid=<another> is refused and it keeps running; ?pid=<its own> stops it', async () => {
+      const srv = await spawnServer();
+      try {
+        const wrong = await post(srv.port, `?pid=${srv.child.pid + 1}`);
+        assert.strictEqual(wrong.status, 409);
+        assert.strictEqual(wrong.body.code, 'PID_MISMATCH');
+        await new Promise((r) => setTimeout(r, 300));
+        assert.strictEqual(srv.child.exitCode, null);
+        const right = await post(srv.port, `?pid=${srv.child.pid}`);
+        assert.strictEqual(right.status, 200);
+        assert.strictEqual(await exitOf(srv), 0);
+      } finally {
+        await srv.stop();
+      }
+    });
+
+    it('the server: without ?pid (the screen\'s button) it stops as before', async () => {
+      const srv = await spawnServer();
+      try {
+        const res = await post(srv.port, '');
+        assert.strictEqual(res.status, 200);
+        assert.strictEqual(await exitOf(srv), 0);
+      } finally {
+        await srv.stop();
+      }
     });
   });
 });

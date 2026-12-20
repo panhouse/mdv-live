@@ -5,7 +5,10 @@
  * stopped with `kill`, as before. On Windows, or when `lsof` cannot be run,
  * the OS commands are not used: the ports DEFAULT_PORT .. +SHOW_PORT_SPAN
  * are asked GET /api/info (`discoverServers`, src/cli/show.js; the PID is
- * its `pid`) and a server is stopped with its own POST /api/shutdown. A server started with `-p`
+ * its `pid`) and a server is stopped with its own POST /api/shutdown?pid=.
+ * Only an mdv answer (isMdvInfo) counts, and only a server whose pid this
+ * process may signal (`kill(pid, 0)` — not another user's) is stopped: an
+ * HTTP stop has no owner check of its own, unlike `kill`. A server started with `-p`
  * outside that range is not seen that way, so "none found" there names the
  * range instead of saying there is none.
  *
@@ -159,7 +162,9 @@ async function findServers({ exec, getInfo, platform, startPort, span }) {
     const processes = await getMdvProcesses(exec, getInfo);
     if (processes !== null) return { processes };
   }
-  const servers = await discoverServers({ startPort, span });
+  // the same judgement as the lsof path (isMdvInfo): an answer without a
+  // serverId is not an mdv's, even with a rootPath and a version
+  const servers = (await discoverServers({ startPort, span })).filter((s) => typeof s.serverId === 'string');
   return { servers, startPort, endPort: startPort + span - 1 };
 }
 
@@ -169,23 +174,48 @@ function noneInRange({ startPort, endPort }) {
 }
 
 /**
- * POST /api/shutdown to the server on `port`, through its Origin/Host
- * guard (src/api/middleware/originGuard.js: Host `localhost:<port>`,
- * Origin `http://localhost:<port>`). Resolves the HTTP status, or null
- * when it did not answer.
+ * Why a server found by asking the ports is not to be stopped, or null.
+ * An HTTP stop does not check the owner as `kill` does, so the pid it
+ * answers must be one this process may signal: `kill(pid, 0)` (EPERM =
+ * another user's). A server that does not say its pid cannot be checked.
  */
-function postShutdown(port) {
+function whyNotStoppable(server, kill) {
+  if (server.pid === null) return 'PID を答えない古いサーバーのため、持ち主を確かめられません（そのサーバーを起こしたターミナルで Ctrl+C で止めてください）';
+  try {
+    kill(server.pid, 0);
+    return null;
+  } catch (err) {
+    if (err && err.code === 'EPERM') return `PID ${server.pid} は別のユーザーのサーバーらしいため止めません`;
+    return `PID ${server.pid} に合図を送れず確かめられないため止めません（${(err && err.code) || err}）`;
+  }
+}
+
+/**
+ * POST /api/shutdown?pid=<pid> to the server on `port`, through its
+ * Origin/Host guard (src/api/middleware/originGuard.js: Host
+ * `localhost:<port>`, Origin `http://localhost:<port>`). The server stops
+ * only if it is that pid (PID_MISMATCH otherwise). Resolves `{status, code}`,
+ * or null when it did not answer.
+ */
+function postShutdown(port, pid) {
   return new Promise((resolve) => {
     const req = http.request({
       host: '127.0.0.1',
       port,
-      path: '/api/shutdown',
+      path: `/api/shutdown?pid=${pid}`,
       method: 'POST',
       headers: { Host: `localhost:${port}`, Origin: `http://localhost:${port}`, 'Content-Length': 0 },
       timeout: INFO_TIMEOUT_MS,
     }, (res) => {
-      res.resume();
-      resolve(res.statusCode);
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { body += chunk; });
+      res.on('end', () => {
+        let code;
+        try { code = JSON.parse(body).code || null; } catch { code = null; }
+        resolve({ status: res.statusCode, code });
+      });
+      res.on('error', () => resolve({ status: res.statusCode, code: null }));
     });
     req.on('timeout', () => req.destroy());
     req.on('error', () => resolve(null));
@@ -199,8 +229,10 @@ function postShutdown(port) {
  * @returns {Promise<string|null>} null when stopped, else why not
  */
 async function shutdownServer(server, getInfo) {
-  const status = await postShutdown(server.port);
-  if (status !== 200) return status === null ? '/api/shutdown に応答がありません' : `/api/shutdown が ${status} を返しました`;
+  const answer = await postShutdown(server.port, server.pid);
+  if (answer === null) return '/api/shutdown に応答がありません';
+  if (answer.code === 'PID_MISMATCH') return `止める前に port ${server.port} のサーバーが入れ替わったため、止めていません`;
+  if (answer.status !== 200) return `/api/shutdown が ${answer.status} を返しました`;
   const deadline = Date.now() + SHUTDOWN_WAIT_MS;
   while (Date.now() < deadline) {
     const info = await getInfo('127.0.0.1', String(server.port));
@@ -293,6 +325,11 @@ export async function killServers(target, killAll, {
       // Only a server that answered /api/info with this pid — never an arbitrary PID.
       const server = found.servers.find((s) => s.pid === pid);
       if (server) {
+        const refused = whyNotStoppable(server, kill);
+        if (refused) {
+          console.log(`PID ${pid} (port ${server.port}) を停止しません: ${refused}`);
+          return 1;
+        }
         const why = await shutdownServer(server, getInfo);
         if (why === null) {
           console.log(`PID ${pid} (port ${server.port}) を停止しました`);
@@ -302,7 +339,7 @@ export async function killServers(target, killAll, {
         return 1;
       }
       if (found.servers.length > 0 && found.servers.every((s) => s.pid === null)) {
-        console.log(`PID ${pid} を確かめられないため停止しません（見つかったサーバーは PID を答えない古い版です。mdv -k -a で、ポート ${found.startPort}〜${found.endPort} のサーバーを止められます）`);
+        console.log(`PID ${pid} を確かめられないため停止しません（見つかったサーバーは PID を答えない古い版です。そのサーバーを起こしたターミナルで Ctrl+C で止めてください）`);
         return 1;
       }
       console.log(`PID ${pid} はMDVサーバーではないため停止しません（mdv -l で稼働中のサーバーを確認できます）`);
@@ -342,6 +379,11 @@ export async function killServers(target, killAll, {
     console.log(`${found.servers.length}件のMDVサーバーを停止します...`);
     let stopped = 0;
     for (const s of found.servers) {
+      const refused = whyNotStoppable(s, kill);
+      if (refused) {
+        console.log(`  port ${s.port} は止めません: ${refused}`);
+        continue;
+      }
       const why = await shutdownServer(s, getInfo);
       if (why === null) {
         console.log(`  port ${s.port} (${s.root}) を停止`);
