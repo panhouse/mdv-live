@@ -198,6 +198,10 @@ export const JOURNAL_PIN_HISTORY_SIZE = 3;
 export const SHOW_REPLY_TIMEOUT_MS = 5000;
 export const SHOW_MAX_WAIT_MS = 30000;
 
+// `mdv show`: how often a server it just started is asked /api/info until
+// it answers. At 200 ms a start just over 200 ms was noticed only at 400 ms.
+export const SHOW_START_POLL_MS = 25;
+
 /**
  * 0.7.4: how much of an existing file POST /api/file reads to tell a binary
  * file (a NUL byte) from text before it lets a text save replace it.

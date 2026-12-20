@@ -42,9 +42,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import open from 'open';
-
-import { DEFAULT_PORT } from '../config/constants.js';
+import { DEFAULT_PORT, SHOW_START_POLL_MS } from '../config/constants.js';
 import { extractBlocks, extractHeadings } from '../rendering/headings.js';
 import { isMarp } from '../rendering/marpDetect.js';
 import { blockAnchor, matchHeading, popoutKey, popoutUrl, sectionAnchor } from '../static/lib/blockPopout.js';
@@ -270,7 +268,7 @@ async function startServer(root, servers, deps = {}) {
     } catch {
       // not up yet
     }
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, SHOW_START_POLL_MS));
   }
   throw new Error(`server did not come up on port ${port} within ${START_TIMEOUT_MS / 1000}s`);
 }
@@ -324,6 +322,8 @@ export async function openInBrowser(url) {
     if (await run('open', ['-g', '-na', 'Google Chrome', '--args', `--app=${url}`])) return;
     if (await run('open', ['-g', url])) return;
   }
+  // loaded here: every mdv command imports this module, few open a browser
+  const { default: open } = await import('open');
   await open(url, { background: true });
 }
 

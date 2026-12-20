@@ -13,15 +13,30 @@
  *  - render(rawSource).comments は 2D 配列で directive を除外済み
  */
 
-import { Marp } from '@marp-team/marp-core';
+import { createRequire } from 'node:module';
 import { mkError } from '../utils/errors.js';
 
-const marp = new Marp({
-  html: true,
-  math: true,
-  markdown: { html: true, breaks: false, linkify: true }
-});
-marp.markdown.disable('code');
+const require = createRequire(import.meta.url);
+
+let marp = null;
+
+/**
+ * The one Marp instance, made on first use: loading marp-core and making
+ * it took about 100 ms at import, paid by every server start and every
+ * non-Marp PDF that never renders a deck.
+ */
+function getMarp() {
+  if (!marp) {
+    const { Marp } = require('@marp-team/marp-core');
+    marp = new Marp({
+      html: true,
+      math: true,
+      markdown: { html: true, breaks: false, linkify: true }
+    });
+    marp.markdown.disable('code');
+  }
+  return marp;
+}
 
 /**
  * Marp deck を解析し、slide 範囲・classified notes・comment 位置を返す。
@@ -38,8 +53,8 @@ marp.markdown.disable('code');
  */
 export function parseDeck(rawSource) {
   const env = {};
-  const tokens = marp.markdown.parse(rawSource, env);
-  const { comments: classifiedNotes } = marp.render(rawSource);
+  const tokens = getMarp().markdown.parse(rawSource, env);
+  const { comments: classifiedNotes } = getMarp().render(rawSource);
 
   const slideOpens = tokens.filter((t) => t.type === 'marpit_slide_open');
   for (const t of slideOpens) {
@@ -146,7 +161,7 @@ export function deckWithStyle(rawSource, styleCss) {
  * @param {{styleCss?: string|null}} [options] - 0.7.3: a slide style (deckWithStyle)
  */
 export function renderDeck(rawSource, { styleCss = null } = {}) {
-  const { html, css, comments } = marp.render(deckWithStyle(rawSource, styleCss));
+  const { html, css, comments } = getMarp().render(deckWithStyle(rawSource, styleCss));
   const slideCount = (html.match(/<section[^>]*>/g) || []).length;
   const notes = (comments || []).map((arr) =>
     Array.isArray(arr) ? arr.join('\n\n').trim() : ''

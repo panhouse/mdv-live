@@ -6,6 +6,10 @@
  * them only when they render, export or serve.
  *
  * Red without the fix: the trace of loaded modules contains marp-core.
+ *
+ * markdown-it and `open` likewise: src/cli/show.js (imported for every
+ * command) loaded both up front, about 11-14 ms on each call; they are now
+ * loaded where they are used. Red without that: the trace contains them.
  */
 
 import { describe, it, before, after } from 'node:test';
@@ -41,9 +45,11 @@ describe('cli — light commands do not load marp-core', () => {
     return loads;
   }
 
-  for (const args of [['--version'], ['-l']]) {
+  for (const args of [['--version'], ['--help'], ['-l']]) {
     it(`mdv ${args.join(' ')}`, () => {
-      const heavy = loadsOf(args).filter((u) => u.includes('/@marp-team/') || u.endsWith('/src/server.js'));
+      const heavy = loadsOf(args).filter((u) => u.includes('/@marp-team/') || u.endsWith('/src/server.js')
+        || u.includes('/node_modules/markdown-it/') // only a heading/block lookup needs it (src/rendering/headings.js)
+        || u.includes('/node_modules/open/')); // only opening a browser needs it (src/cli/show.js openInBrowser)
       assert.deepStrictEqual(heavy, []);
     });
   }

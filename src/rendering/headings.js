@@ -9,12 +9,26 @@
  * the heading's inline text and code spans, without markup.
  */
 
-import MarkdownIt from 'markdown-it';
+import { createRequire } from 'node:module';
 
 import { blankFrontMatter } from './frontMatter.js';
 
-// Same options as the viewer's renderer (typographer changes quotes/dashes in text).
-const md = new MarkdownIt({ html: true, typographer: true, breaks: true, linkify: true });
+const require = createRequire(import.meta.url);
+
+let parser = null;
+
+/**
+ * Same options as the viewer's renderer (typographer changes quotes/dashes
+ * in text). Loaded on first use: the CLI imports this module for every
+ * command (src/cli/show.js), and only a heading or block lookup needs it.
+ */
+function md() {
+  if (!parser) {
+    const MarkdownIt = require('markdown-it');
+    parser = new MarkdownIt({ html: true, typographer: true, breaks: true, linkify: true });
+  }
+  return parser;
+}
 
 function inlineText(token) {
   return (token.children || [])
@@ -77,7 +91,7 @@ function push(stack, h) {
  */
 export function extractHeadings(content) {
   const src = blankFrontMatter(content);
-  const tokens = md.parse(src, {});
+  const tokens = md().parse(src, {});
   const out = [];
   const stack = [];
   let slide = 0;
@@ -106,7 +120,7 @@ export function extractHeadings(content) {
  * @returns {{path: [number, string][], index: number, count: number, firstLine: string, text: string}[]}
  */
 export function extractBlocks(content) {
-  const tokens = md.parse(blankFrontMatter(content), {});
+  const tokens = md().parse(blankFrontMatter(content), {});
   const out = [];
   const stack = [];
   let section = [];
