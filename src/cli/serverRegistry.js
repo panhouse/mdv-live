@@ -170,7 +170,7 @@ async function findServers({ exec, getInfo, platform, startPort, span }) {
 
 /** "none found" for the port-asking path: what was looked at, not "there is none". */
 function noneInRange({ startPort, endPort }) {
-  return `ポート ${startPort}〜${endPort} に稼働中のMDVサーバーは見つかりませんでした（この範囲の外に -p で起こしたサーバーは、この方法では探せません）`;
+  return `ポート ${startPort}〜${endPort} に稼働中のMDVサーバーは見つかりませんでした（この範囲外のポートで -p を指定して起動したサーバーは検出できません）`;
 }
 
 /**
@@ -180,13 +180,13 @@ function noneInRange({ startPort, endPort }) {
  * another user's). A server that does not say its pid cannot be checked.
  */
 function whyNotStoppable(server, kill) {
-  if (server.pid === null) return 'PID を答えない古いサーバーのため、持ち主を確かめられません（そのサーバーを起こしたターミナルで Ctrl+C で止めてください）';
+  if (server.pid === null) return 'PID を返さない古いサーバーのため、所有者を確認できません（そのサーバーを起動したターミナルで Ctrl+C を押して停止してください）';
   try {
     kill(server.pid, 0);
     return null;
   } catch (err) {
-    if (err && err.code === 'EPERM') return `PID ${server.pid} は別のユーザーのサーバーらしいため止めません`;
-    return `PID ${server.pid} に合図を送れず確かめられないため止めません（${(err && err.code) || err}）`;
+    if (err && err.code === 'EPERM') return `PID ${server.pid} は別のユーザーのサーバーの可能性があるため停止しません`;
+    return `PID ${server.pid} にシグナルを送れず確認できないため停止しません（${(err && err.code) || err}）`;
   }
 }
 
@@ -231,7 +231,7 @@ function postShutdown(port, pid) {
 async function shutdownServer(server, getInfo) {
   const answer = await postShutdown(server.port, server.pid);
   if (answer === null) return '/api/shutdown に応答がありません';
-  if (answer.code === 'PID_MISMATCH') return `止める前に port ${server.port} のサーバーが入れ替わったため、止めていません`;
+  if (answer.code === 'PID_MISMATCH') return `停止する前に port ${server.port} のサーバーが入れ替わったため、停止していません`;
   if (answer.status !== 200) return `/api/shutdown が ${answer.status} を返しました`;
   const deadline = Date.now() + SHUTDOWN_WAIT_MS;
   while (Date.now() < deadline) {
@@ -239,7 +239,7 @@ async function shutdownServer(server, getInfo) {
     if (!isMdvInfo(info) || (server.serverId && info.serverId !== server.serverId)) return null;
     await new Promise((r) => setTimeout(r, SHUTDOWN_POLL_MS));
   }
-  return `${SHUTDOWN_WAIT_MS / 1000}秒たっても /api/info に答え続けています`;
+  return `${SHUTDOWN_WAIT_MS / 1000}秒たっても /api/info が応答し続けています`;
 }
 
 /**
@@ -263,7 +263,7 @@ export async function listServers(exec = execSync, getInfo = fetchInfo, { platfo
     }
     // an older server does not say its pid in /api/info
     const unknownPid = found.servers.some((s) => s.pid === null);
-    console.log(`稼働中のMDVサーバー: ${found.servers.length}件（ポート ${found.startPort}〜${found.endPort} を調べた結果${unknownPid ? '・「-」は PID が分かりません' : ''}）`);
+    console.log(`稼働中のMDVサーバー: ${found.servers.length}件（ポート ${found.startPort}〜${found.endPort} を探索した結果${unknownPid ? '・「-」は PID 不明' : ''}）`);
     console.log('-'.repeat(60));
     console.log(`${'PID'.padEnd(8)} ${'Port'.padEnd(8)} Folder`);
     console.log('-'.repeat(60));
@@ -339,7 +339,7 @@ export async function killServers(target, killAll, {
         return 1;
       }
       if (found.servers.length > 0 && found.servers.every((s) => s.pid === null)) {
-        console.log(`PID ${pid} を確かめられないため停止しません（見つかったサーバーは PID を答えない古い版です。そのサーバーを起こしたターミナルで Ctrl+C で止めてください）`);
+        console.log(`PID ${pid} を確認できないため停止しません（見つかったサーバーは PID を返さない古いバージョンです。そのサーバーを起動したターミナルで Ctrl+C を押して停止してください）`);
         return 1;
       }
       console.log(`PID ${pid} はMDVサーバーではないため停止しません（mdv -l で稼働中のサーバーを確認できます）`);
@@ -381,7 +381,7 @@ export async function killServers(target, killAll, {
     for (const s of found.servers) {
       const refused = whyNotStoppable(s, kill);
       if (refused) {
-        console.log(`  port ${s.port} は止めません: ${refused}`);
+        console.log(`  port ${s.port} は停止しません: ${refused}`);
         continue;
       }
       const why = await shutdownServer(s, getInfo);

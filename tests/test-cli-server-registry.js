@@ -553,7 +553,7 @@ describe('cli/serverRegistry: lsof cannot be run (Windows, or no lsof)', () => {
         printed = lines.join('\n');
       });
       assert.match(printed, new RegExp(`^${srv.child.pid}\\s+${srv.port}\\s`, 'm'), printed);
-      assert.doesNotMatch(printed, /分かりません/);
+      assert.doesNotMatch(printed, /PID 不明/);
     });
 
     it('-k <a PID no found server has> is refused without stopping anything (win32)', async () => {
@@ -617,7 +617,7 @@ describe('cli/serverRegistry: lsof cannot be run (Windows, or no lsof)', () => {
         printed = lines.join('\n');
       });
       assert.match(printed, new RegExp(`^-\\s+${oldPort}\\s`, 'm'), printed);
-      assert.match(printed, /PID が分かりません/);
+      assert.match(printed, /PID 不明/);
     });
 
     it('-k <PID> is refused as "cannot check" when only such servers are found', async () => {
@@ -625,7 +625,7 @@ describe('cli/serverRegistry: lsof cannot be run (Windows, or no lsof)', () => {
         exec: neverExec, platform: 'win32', startPort: oldPort, span: 1, kill: () => { throw new Error('kill() must not be called'); },
       });
       assert.strictEqual(code, 1);
-      assert.match(printed, /確かめられない/);
+      assert.match(printed, /確認できない/);
     });
   });
   /** A fake server on 127.0.0.1 answering /api/info with `info`; counts POST /api/shutdown. */

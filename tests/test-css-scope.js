@@ -66,6 +66,6 @@ test('the agent guide covers CSS edits, precedence and screen/PDF differences to
   const lines = fs.readFileSync(guide, 'utf8').split('\n');
   const start = lines.findIndex((line) => line.includes('<style>') && line.includes('styles new'));
   assert.ok(start >= 0, 'direct edits belong in the new CSS, not in Markdown');
-  assert.match(lines[start + 1], /effective:false.*前文.*css:/);
+  assert.match(lines[start + 1], /effective:false.*フロントマター.*css:/);
   assert.match(lines[start + 2], /画面.*PDF.*rem.*:has\(\).*入れ子/);
 });

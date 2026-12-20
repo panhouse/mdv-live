@@ -7,15 +7,20 @@
 
 ## Claude Code（や Codex）に頼むだけ
 
-コマンドを覚える必要はありません。mdv を入れて、AI エージェントに「見せて」「PDF にして」と頼むだけです。スタイルを決める・サーバーを立てる・画面に出すのはエージェントがやります。
+コマンドを覚える必要はありません。mdv を入れて、AI エージェントに「見せて」「PDF にして」と頼むだけです。スタイルを決める・サーバーを起動する・画面に表示するのはエージェントが行います。
 
 ### 1. 前提
 
-Node.js 22.12 以上と npm です（`node -v` で確かめる。PDF を作る部品が 22.12 以上を求めます）。mdv を入れるのは、次の一言を貼った AI がやります。
+Node.js 22.12 以上と npm です（`node -v` で確認できます。PDF 生成に使うパッケージが 22.12 以上を必要とします）。mdv のインストールは、次の一言を貼った AI が行います。
+
+**Windows でも使えます**（Windows 11 で、インストール・表示・PDF 出力・スライドの PDF 出力を確認しています）。知っておくことは2つです。
+
+- PDF を作成するときに、Windows の「アクセスを許可する」確認画面が出ることがあります。「キャンセル」で閉じて問題ありません（PDF はそのまま作成できます）。
+- PDF は、デスクトップ画面にサインインして操作しているときに作成できます。SSH 接続のセッションやバックグラウンドサービスからは、PDF 生成用のブラウザを起動できず失敗します。
 
 ### 2. Claude Code に一言貼る（最初の1回だけ）
 
-次の一言を Claude Code に貼ると、mdv を入れ、mdv のスキル（短い SKILL.md）を自分で作ります（OS を問わず、AI がファイルを書きます）。スキルは使うたびに `mdv --help` から、入っている版の手順書（同梱の [`docs/agent.md`](docs/agent.md)）の場所を引いて読むので、mdv を更新しても手順は入っている版のままです。
+次の一言を Claude Code に貼ると、AI が mdv をインストールし、mdv のスキル（短い SKILL.md）を作ります（OS を問わず、AI がファイルを書きます）。スキルは使うたびに `mdv --help` から、インストールされているバージョンの手順書（同梱の [`docs/agent.md`](docs/agent.md)）の場所を調べて読むので、mdv を更新しても、常にそのバージョンに合った手順が読まれます。
 
 ````text
 mdv（Markdown を見せる・PDF にする道具）を使えるようにして。
@@ -40,25 +45,25 @@ mdv を使う前に毎回 `mdv --help` を打ち、出力の「AI agents: read t
 ```
 ````
 
-- mdv 0.7.0 以前の README の手順でスキルを置いた方も、同じ一言を貼れば済みます（mdv を最新にし、古い丸写しを退避して置き換えます）。
-- スキルを作った・直した後は、新しい会話で頼んでください（その会話で前に読んだスキルの中身が残っていることがあります）。
+- mdv 0.7.0 以前の README の手順でスキルを作成した方も、同じ一言を貼れば済みます（mdv を最新にし、古いコピーを退避して置き換えます）。
+- スキルを作成・変更した後は、新しい会話で頼んでください（その会話で以前に読んだスキルの内容が残っていることがあります）。
 
-**Codex の場合**：同じ一言の `~/.claude/skills/mdv/SKILL.md` を `~/.agents/skills/mdv/SKILL.md`（Codex のユーザーのスキルの置き場。[Codex の skills](https://developers.openai.com/codex/skills/)）に替えて貼ります。`AGENTS.md` に足す場合は、本文の2行の前に「Markdown を相手に見せる・PDF にする・見た目を整える時は mdv を使う。」の1文も足します。Codex の枠（サンドボックス）の中ではサーバーを立てられない事があります（`SERVER_START_DENIED`）。その時の手順は [`docs/agent.md`](docs/agent.md) にあります。
+**Codex の場合**：同じ一言の `~/.claude/skills/mdv/SKILL.md` を `~/.agents/skills/mdv/SKILL.md`（Codex のユーザースキルの保存先。[Codex の skills](https://developers.openai.com/codex/skills/)）に替えて貼ります。`AGENTS.md` に追記する場合は、本文の2行の前に「Markdown を相手に見せる・PDF にする・見た目を整える時は mdv を使う。」の1文も追記します。Codex のサンドボックス内ではサーバーを起動できないことがあります（`SERVER_START_DENIED`）。そのときの手順は [`docs/agent.md`](docs/agent.md) にあります。
 
 ### 3. 頼む
 
-人の言葉で頼めば、エージェントがスタイルを決めて、見せる画面（文書だけを大きく出す画面）に出します。
+ふだんの言葉で頼めば、エージェントがスタイルを決めて、見せる画面（文書だけを大きく表示する画面）に表示します。
 
 - 「この提案書をおしゃれにして相手に見せて」
 - 「この md の『第3回』の節だけ、別のウィンドウで出して」
 - 「この契約書を PDF にして」
 - 「このフォルダの議事録は全部、見せる時と PDF の見た目を議事録のスタイルにそろえて」
 
-フォルダごとに見た目をそろえられます（`~/projects/<案件>` の中、git のリポジトリの中、そのほかのフォルダはそのフォルダ自身。ホームとそれより上には書きません）。
+フォルダごとにスタイルをそろえられます（対象範囲は `~/projects/<プロジェクト>` の中または git リポジトリの中、それ以外は該当フォルダ自身です。ホームフォルダとそれより上には設定を書き込みません）。
 
-画面に出た後に md を直すと、画面はそのまま追従します。
+画面に表示した後に md を変更すると、画面も自動で追従します。
 
-mdv のコマンドは md を書き換えません（覚えたスタイルは案件の `.mdv/state.json`・`mdv.config.json` に書きます）。md の中身を直すのは、頼まれた時のエージェントです。見た目を替えるのに md の前文（`css:`）を直す必要がある時は、エージェントが何を変えるかを先に伝えます。
+mdv のコマンドは md を書き換えません（保存したスタイルはプロジェクトの `.mdv/state.json`・`mdv.config.json` に書きます）。md の内容を変更するのは、頼まれたときのエージェントです。見た目を変えるために md のフロントマター（`css:`）を変更する必要があるときは、エージェントが何を変えるかを先に伝えます。
 
 ## Features
 
@@ -92,7 +97,7 @@ MDV はビューアですが、0.6.x 系では「**AIエージェント（Claude
 
 **校閲（Review）ボタン1つで全部ON/OFF**（0.6.12）— ツールバーの「Review」
 ボタンが、未読●・変更ハイライト・削除の取り消し線・「次の変更 N」/「✓ 確認」
-まで、レビュー関連の表示をまとめて出し入れします。既定はOFF（普段は素の
+まで、レビュー関連の表示をまとめて出し入れします。デフォルトはOFF（普段は素の
 プレビュー）。Wordの校閲タブと同じ考え方で、裏側の追跡（既読の記録など）
 は表示ON/OFFに関係なく常に動き続けるので、ONにした瞬間から正しい状態が
 見えます。「次の変更 N」「✓ 確認」は Review ボタンの右に常に並び、
@@ -122,7 +127,7 @@ MDV はビューアですが、0.6.x 系では「**AIエージェント（Claude
 
 ## コマンド（自分で打つ時）
 
-ふだんはエージェントが打ちます。エージェント向けの手順・JSON の読み方・失敗コードの一覧は [`docs/agent.md`](docs/agent.md) が正本です（`mdv --help` がその場所を出します）。ここは人が自分で打つ時の早見です。
+ふだんはエージェントが実行します。エージェント向けの手順・JSON の読み方・失敗コードの一覧は [`docs/agent.md`](docs/agent.md) が正本です（`mdv --help` がその場所を表示します）。ここは手動で実行するときの早見表です。
 
 ```bash
 npm install -g mdv-live@latest   # 入れる・最新にする（npx mdv-live でも起動できる）
@@ -150,12 +155,13 @@ mdv pdf 04_提案/提案.md                            # 決めたスタイル�
 ```
 
 - 全部のサブコマンドに `-h`（使い方）と `--json`（結果を JSON 1行で返す）があります。
-- スタイルの名前：入れた直後に在るのは `default`（呼び名 `標準`）だけです。ほかは `mdv styles new` で作るか、`~/.mdv/styles`（`$MDV_STYLES_DIR`）に CSS を置きます。呼び名（`提案書` など）は同じフォルダの `styles.json` に書きます。
-- `mdv style <md> <名前>`・`mdv show/pdf --style <名前>` は、案件フォルダの `.mdv/state.json` に覚えます（**md は書き換えません**）。`mdv style <フォルダ> <名前>` はそのフォルダの `mdv.config.json` の `css` に書きます（案件の中だけ。ホームとそれより上・`~/projects` そのものには書きません）。`--unset` で外します。
-- 効く順は md の前文の `css:` → 覚えた物（`mdv style <md> <名前>` か `mdv show/pdf --style <名前>`）→ `mdv.config.json`（md のフォルダから案件のフォルダまで）→ 既定。`--style` を付けても前文の `css:` には勝ちません（JSON の `effective:false`）。案件の `styles/` に CSS が在るのに決めていない時は、`mdv pdf` が止まって候補を返します。
-- 案件＝`~/projects/<案件>`、無ければ git の root、無ければ md のフォルダ。CSS・PDF の設定は案件の中かスタイルの置き場の物だけを使い、リンク越しに別の案件の物は読み書きしません。
-- スタイルの CSS は文書の枠の中にだけ効きます（本文の `<style>`・固定配置も、画面の操作の帯やツリーには届きません）。
-- Marp のスライド（前文 `marp: true`）には、スライド用のスタイル（`styles.json` で `"slides": true`。`mdv styles new <名前> --from default --slides` で作る）だけが効きます。画面（発表の画面も）と PDF で、スライド自身のテーマの後ろに足されます。文書用のスタイルを決めたスライドは Marp のテーマのまま、スライド用のスタイルを決めた普通の md は標準の見た目のままで、JSON の `effective:false`・`styleIgnored` で分かります。サンプルは `src/styles/slides.example.css`。
+- Windows など `lsof` が無い環境では、`mdv -l`・`mdv -k` はポート 8642〜8741 のサーバーを探して止めます。自分が起動したと確認できたサーバーだけを止め、別のユーザーのサーバーと、PID を返さない古いバージョン（0.8.3 以前）のサーバーは止めずに理由を表示します。
+- スタイルの名前：インストール直後にあるのは `default`（表示名 `標準`）だけです。ほかは `mdv styles new` で作るか、`~/.mdv/styles`（`$MDV_STYLES_DIR`）に CSS を置きます。表示名（`提案書` など）は同じフォルダの `styles.json` に書きます。
+- `mdv style <md> <名前>`・`mdv show/pdf --style <名前>` は、プロジェクトフォルダの `.mdv/state.json` に保存します（**md は書き換えません**）。`mdv style <フォルダ> <名前>` はそのフォルダの `mdv.config.json` の `css` に書きます（プロジェクトの中だけ。ホームフォルダとそれより上・`~/projects` そのものには書きません）。`--unset` で外します。
+- 優先される順は、md のフロントマターの `css:` → 保存したスタイル（`mdv style <md> <名前>` か `mdv show/pdf --style <名前>`）→ `mdv.config.json`（md のフォルダからプロジェクトのフォルダまで）→ デフォルトです。`--style` を付けてもフロントマターの `css:` が優先されます（JSON の `effective:false`）。プロジェクトの `styles/` に CSS があるのにスタイルを決めていないときは、`mdv pdf` が止まって候補を返します。
+- プロジェクトは `~/projects/<プロジェクト>`、それが無ければ git の root、それも無ければ md のフォルダです。CSS・PDF の設定はプロジェクトの中かスタイル用フォルダにあるものだけを使い、リンク越しに別のプロジェクトのものは読み書きしません。
+- スタイルの CSS は文書の表示領域の中にだけ適用されます（本文の `<style>`・固定配置も、ツールバーやファイルツリーには影響しません）。
+- Marp のスライド（フロントマター `marp: true`）には、スライド用のスタイル（`styles.json` で `"slides": true`。`mdv styles new <名前> --from default --slides` で作る）だけが適用されます。画面（Presenter View も）と PDF で、スライド自身のテーマの後ろに追加されます。文書用のスタイルを決めたスライドは Marp のテーマのまま、スライド用のスタイルを決めた通常の md は標準の見た目のままで、JSON の `effective:false`・`styleIgnored` で分かります。サンプルは `src/styles/slides.example.css`。
 
 ## PDF Export
 
@@ -167,11 +173,11 @@ Markdown は CLI（`mdv pdf`）か画面の PDF ボタン（`Cmd+P`）で PDF �
 > # CI などで --omit=optional する場合:
 > npm install -g mdv-live --include=optional
 > ```
-> 不在のまま PDF 生成すると、サーバーは 503 + 案内、CLI は exit 1 + `npm install --include=optional` 提案を返します（`-g` で入れた mdv なら `npm install -g mdv-live --include=optional` で入れ直す）。
+> 不在のまま PDF 生成すると、サーバーは 503 + 案内、CLI は exit 1 + `npm install --include=optional` 提案を返します（`-g` でインストールした mdv の場合は `npm install -g mdv-live --include=optional` で入れ直してください）。
 
 ### `mdv convert`（CSS を毎回指定する変換）
 
-PDF にするのは `mdv pdf` に一本化しました（エージェント向けの手順書にも `mdv pdf` だけを載せています）。`mdv convert` は前からの使い方のために残してあり、覚えたスタイルを使わず、渡した物だけで変換します（`mdv.config.json` はカレントディレクトリの物を読む）。
+PDF の作成は `mdv pdf` に一本化しました（エージェント向けの手順書にも `mdv pdf` だけを載せています）。`mdv convert` は以前からの使い方のために残してあり、保存したスタイルを使わず、渡したものだけで変換します（`mdv.config.json` はカレントディレクトリのものを読みます）。
 
 ```bash
 mdv convert report.md                                 # 出力は report.pdf
@@ -180,9 +186,9 @@ mdv convert -i report.md -o out.pdf -s ./report.css --pdf-options ./report.pdf-o
 mdv convert --list-styles                             # 使えるスタイルと組になる pdf-options
 ```
 
-- `--style <名前>` はスタイルの置き場（`$MDV_STYLES_DIR` → `~/.mdv/styles`）の `<名前>.css` と、隣の PDF の設定を組で使います。設定は `pdf-options-<名前>.json` → 名前の末尾の `-xxx` を1つずつ外した名前（`report-tight` なら `pdf-options-report.json`）→ `pdf-options.json` の順に探します。`--pdf-options` を明示すればそちらが勝ちます。
+- `--style <名前>` はスタイル用フォルダ（`$MDV_STYLES_DIR` → `~/.mdv/styles`）の `<名前>.css` と、隣の PDF の設定を組で使います。設定は `pdf-options-<名前>.json` → 名前の末尾の `-xxx` を1つずつ外した名前（`report-tight` なら `pdf-options-report.json`）→ `pdf-options.json` の順に探します。`--pdf-options` を明示すればそちらが優先されます。
 - `--pdf-options` は Puppeteer の PDF options を書いた JSON ファイルのパスです。CSS と JSON のサンプルはパッケージの `src/styles/report.example.css`・`report.pdf-options.example.json`（`$(npm root -g)/mdv-live/src/styles/`）。
-- `--json` は標準出力に1行だけ（進行の表示は標準エラー）。`fresh:false` は「この実行で PDF が書かれていない」＝前の PDF が残っているだけ。
+- `--json` は標準出力に1行だけ出力します（成功したとき、標準エラーには何も出しません。失敗したときは進捗表示とエラーが標準エラーに出ます）。`fresh:false` は「今回の実行では PDF が生成されていない（以前の PDF が残っているだけ）」という意味です。
 - 知らないオプションはエラーです。
 
 ## ポート自動増分
@@ -209,10 +215,10 @@ MDV server running at http://localhost:8643
 
 ## Config File (mdv.config.json)
 
-サーブ対象のディレクトリ（`mdv convert` の場合はカレントディレクトリ）に
-`mdv.config.json` を置くと、毎回 CLI 引数を打たなくてもデフォルト値を
+サーブ対象のフォルダ（`mdv convert` の場合はカレントディレクトリ）に
+`mdv.config.json` を置くと、毎回 CLI 引数を指定しなくてもデフォルト値を
 プロジェクトごとに固定できます。スタイル（`css`・`pdfOptions`）は、画面と
-`mdv pdf` が md のフォルダから案件のフォルダまでで一番近い物を読みます
+`mdv pdf` が md のフォルダからプロジェクトのフォルダまでで一番近いものを読みます
 （`mdv style <フォルダ> <名前>` が `css` を書きます）。
 
 ```json
@@ -227,13 +233,13 @@ MDV server running at http://localhost:8643
 
 | キー | 型 | 効くところ |
 |---|---|---|
-| `port` | number | ビューワ（`-p, --port` 相当） |
-| `depth` | number | ビューワ（`-d, --depth` 相当） |
-| `open` | boolean | ビューワ（`--no-browser` の逆） |
-| `css` | string（スタイルの名前、または `mdv.config.json` からの相対パス） | その案件の既定のスタイル（画面・`mdv pdf`）。`mdv convert` の `-s` 相当 |
+| `port` | number | ビューア（`-p, --port` 相当） |
+| `depth` | number | ビューア（`-d, --depth` 相当） |
+| `open` | boolean | ビューア（`--no-browser` の逆） |
+| `css` | string（スタイルの名前、または `mdv.config.json` からの相対パス） | そのプロジェクトのデフォルトのスタイル（画面・`mdv pdf`）。`mdv convert` の `-s` 相当 |
 | `pdfOptions` | string（`mdv.config.json` からの相対パス） | `mdv pdf`・`mdv convert` の `--pdf-options` 相当 |
 
-`css` は案件の既定です。画面と `mdv pdf` のスタイルは、md の front matter の `css:` → 覚えた物（`mdv style <md> <名前>` か `mdv show/pdf --style <名前>`）→ `mdv.config.json` → 既定、の順に効きます。
+`css` はプロジェクトのデフォルトです。画面と `mdv pdf` のスタイルは、md のフロントマターの `css:` → 保存したスタイル（`mdv style <md> <名前>` か `mdv show/pdf --style <名前>`）→ `mdv.config.json` → デフォルト、の順に優先されます。
 
 **`port`・`depth`・`open` と `mdv convert` の優先順位: CLI 引数 > `mdv.config.json` > 組み込みデフォルト**。未知のキーは
 警告を出して無視されます（エラーにはなりません）。
@@ -319,7 +325,7 @@ Marp ファイルを開くとメイン画面が **上下 2 ペイン** に分か
 
 ## Presenter View
 
-Marp ファイルを開いた状態で **`P` キー** を押すと、別ウィンドウで登壇者ビューが起動します。
+Marp ファイルを開いた状態で **`P` キー** を押すと、別ウィンドウで Presenter View が起動します。
 
 ### 機能
 
@@ -374,9 +380,9 @@ Marp ファイルを開いた状態で **`P` キー** を押すと、別ウィ�
 
 ## 別ウィンドウに取り出す
 
-ツールバーの「Pop out」ボタン（0.6.25 までの字は「別ウィンドウ」）を押すと、今のページを丸ごと見せる画面（中身だけ）で別ウィンドウに開き、元のファイルが変わると追従します。
-見出しの節やコードブロック（罫線の図など）だけを別ウィンドウに出すのはエージェントに頼みます（「この節だけ別のウィンドウで」）。コマンドは `mdv show <file> --heading <見出し> --popout`、コードブロックは `--block [n]` を足す（[`docs/agent.md`](docs/agent.md)）。
-開いているファイルが1つの時は、上のタブの帯を出しません（2つ目を開くと出ます）。
+ツールバーの「Pop out」ボタン（0.6.25 までの表記は「別ウィンドウ」）を押すと、今のページを丸ごと見せる画面（中身だけ）で別ウィンドウに開き、元のファイルが変わると追従します。
+見出しの節やコードブロック（罫線の図など）だけを別ウィンドウに出すときは、エージェントに頼みます（「この節だけ別のウィンドウで」）。コマンドは `mdv show <file> --heading <見出し> --popout`、コードブロックは `--block [n]` を付けます（[`docs/agent.md`](docs/agent.md)）。
+開いているファイルが1つのときは、上部のタブバーを表示しません（2つ目を開くと表示されます）。
 
 ## Keyboard Shortcuts
 
@@ -406,22 +412,22 @@ Marp ファイルを開いた状態で **`P` キー** を押すと、別ウィ�
 |----------|--------|-------------|
 | `/api/file` | GET | ファイル内容取得 (Marp 時は etag/notes/notesMultiplicity も同梱) |
 | `/api/file` | POST | ファイル保存 |
-| `/api/file` | DELETE | ファイル/ディレクトリ削除 |
+| `/api/file` | DELETE | ファイル/フォルダ削除 |
 | `/raw/*` | GET | 生ファイル配信（Range Request対応。動画/音声ストリーミング等に使用） |
 | `/api/tree` | GET | ファイルツリー取得 |
-| `/api/tree/expand` | GET | ディレクトリ展開（遅延読み込み） |
-| `/api/tree/page` | GET | 大きなディレクトリの追加ページ取得 |
-| `/api/mkdir` | POST | ディレクトリ作成 |
+| `/api/tree/expand` | GET | フォルダ展開（遅延読み込み） |
+| `/api/tree/page` | GET | 大きなフォルダの追加ページ取得 |
+| `/api/mkdir` | POST | フォルダ作成 |
 | `/api/move` | POST | ファイル移動/リネーム |
 | `/api/download` | GET | ファイルダウンロード |
 | `/api/upload` | POST | ファイルアップロード |
 | `/api/search` | GET | 全文検索 (`q` 必須, `limit` 省略可。⌘K / Ctrl+K パレット、0.6.1〜) |
 | `/api/diff` | GET | 変更ハイライト用の差分取得 (`path` 必須, `from`=前回確認時のETagハッシュ。0.6.3〜) |
 | `/api/pdf/export` | POST | PDF出力 |
-| `/api/info` | GET | サーバー情報（`watching`＝ファイルの見張りの準備ができたか） |
+| `/api/info` | GET | サーバー情報（`watching`＝ファイル監視の準備ができたか、`pid`＝サーバーのプロセス ID） |
 | `/api/show` | POST | 開いている見せる画面・別ウィンドウに文書を出す（`mdv show` が使う） |
 | `/api/doc-style` | GET | そのファイルに効くスタイルの CSS（画面が使う） |
-| `/api/shutdown` | POST | Web UI の Stop server ボタンからサーバーを停止 |
+| `/api/shutdown` | POST | Web UI の Stop server ボタンからサーバーを停止。`?pid=<n>` を付けると、その PID のサーバーのときだけ停止（違えば `PID_MISMATCH`） |
 | `/api/marp/decks/:path` | GET | Marp デッキ情報取得 (etag, notes, notesMultiplicity) |
 | `/api/marp/decks/:path/slides/:N/note` | PUT | スピーカーノート更新 (`If-Match` 必須、ETag 楽観ロック) |
 
@@ -562,7 +568,7 @@ npm install -g mdv-live@latest
 
 ```
 
-macOS で `.md` をダブルクリックで開く設定をし直す時は、上の [macOS Finder Integration](#macos-finder-integration) の手順で（`npm run setup-macos` はリポジトリを clone した時だけ使えます）。
+macOS で `.md` をダブルクリックで開く設定をし直すときは、上の [macOS Finder Integration](#macos-finder-integration) の手順を行ってください（`npm run setup-macos` はリポジトリを clone した場合のみ使えます）。
 
 ## License
 
