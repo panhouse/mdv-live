@@ -203,7 +203,7 @@ export const SHOW_MAX_WAIT_MS = 30000;
 export const SHOW_START_POLL_MS = 25;
 
 // The free-port check on Windows asks the loopback addresses by connecting
-// (portStatus): how long one connect may take before the port counts as taken.
+// (portStatus): how long one connect is waited for; no answer counts as free.
 export const PORT_PROBE_CONNECT_MS = 500;
 
 /**

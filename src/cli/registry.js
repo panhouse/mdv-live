@@ -152,7 +152,9 @@ function answers(port, host) {
       socket.destroy();
       resolve(taken);
     };
-    socket.setTimeout(PORT_PROBE_CONNECT_MS, () => done(true));
+    // No answer is not a holder: 127.0.0.1 already passed the listen, and a
+    // machine where refused connects hang must still find a port.
+    socket.setTimeout(PORT_PROBE_CONNECT_MS, () => done(false));
     socket.once('connect', () => done(true));
     socket.once('error', () => done(false)); // refused, or no such address (IPv6 off)
   });

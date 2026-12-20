@@ -13,6 +13,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import net from 'node:net';
+import { EventEmitter } from 'node:events';
+import { syncBuiltinESMExports } from 'node:module';
 
 import { portStatus } from '../src/cli/registry.js';
 
@@ -48,6 +50,25 @@ describe('free-port check on Windows', () => {
       assert.strictEqual(await portStatus(holder.address().port, { platform: 'win32' }), 'EADDRINUSE');
     });
   }
+
+  it('a connect that gets no answer does not make the port look taken', async (t) => {
+    // Seen as a risk, not measured: a machine where a refused loopback connect
+    // (or ::1) just hangs. Every port would look taken and mdv could not start.
+    // 127.0.0.1 already passed the listen, so no answer counts as free.
+    const connect = net.connect;
+    net.connect = () => {
+      const socket = new EventEmitter();
+      socket.setTimeout = (ms, cb) => setImmediate(cb);
+      socket.destroy = () => {};
+      return socket;
+    };
+    syncBuiltinESMExports();
+    t.after(() => {
+      net.connect = connect;
+      syncBuiltinESMExports();
+    });
+    assert.strictEqual(await portStatus(await freePort(), { platform: 'win32' }), 'free');
+  });
 
   it('other platforms still check the wildcard by listening (the macOS case of 0.6.44)', async (t) => {
     const hosts = [];
