@@ -482,15 +482,21 @@ async function runConvertJson(input, output, styleArg, pdfOptionsPath, deps = {}
   const startedAt = Date.now();
   const origLog = console.log;
   const origError = console.error;
+  // info / warn / debug count as progress too: a Puppeteer config file
+  // (`.puppeteerrc.cjs`) runs in this process and may log with them.
+  const PROGRESS = ['info', 'warn', 'debug'];
+  const origProgress = PROGRESS.map((name) => console[name]);
   const held = []; // [isProgress, args] in the order they came
   console.log = (...args) => { held.push([true, args]); };
   console.error = (...args) => { held.push([false, args]); };
+  for (const name of PROGRESS) console[name] = (...args) => { held.push([true, args]); };
   let code;
   try {
     code = await convertToPdf(input, output, styleArg, pdfOptionsPath, { ...deps, report });
   } finally {
     console.log = origLog;
     console.error = origError;
+    PROGRESS.forEach((name, i) => { console[name] = origProgress[i]; });
     for (const [isProgress, args] of held) {
       if (code !== 0 || !isProgress) console.error(...args);
     }
