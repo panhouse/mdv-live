@@ -92,8 +92,8 @@
 
 - **テスト**: `npm test` 257/257 PASS
 - **公開バージョン**: `npm view mdv-live@latest version` → `0.5.17`
-- **検証ファイル復元**: `git -C 137_識学_ウェビナー diff 資料/seminar.md` → 0 行
-- **検証ファイル復元**: `git -C 137_識学_ウェビナー diff 資料/seminar_v2.md` → 0 行
+- **検証ファイル復元**: `git -C <検証用のプロジェクト> diff 資料/seminar.md` → 0 行
+- **検証ファイル復元**: `git -C <検証用のプロジェクト> diff 資料/seminar_v2.md` → 0 行
 
 ## 証跡
 

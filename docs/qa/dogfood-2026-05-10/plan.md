@@ -1,7 +1,7 @@
 # dogfood-ui plan — mdv-live 0.5.17
 
 **対象 URL**: http://localhost:8066
-**ベース**: `/Users/okamotohirono/projects/137_識学_ウェビナー/資料`
+**ベース**: `<検証用のプロジェクト>/資料`
 **実施**: 2026-05-10
 **バージョン**: 0.5.17
 

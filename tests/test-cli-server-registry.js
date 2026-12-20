@@ -29,7 +29,7 @@ const LSOF = { platform: 'linux' };
 
 /** Sample `lsof -i -P -n` line for a listening mdv node process. */
 function lsofLine(pid, port) {
-  return `node      ${pid} okamotohirono   23u  IPv4 0x1234567890abcdef      0t0  TCP *:${port} (LISTEN)`;
+  return `node      ${pid} user            23u  IPv4 0x1234567890abcdef      0t0  TCP *:${port} (LISTEN)`;
 }
 
 /** What a real mdv server answers on GET /api/info (only the fields judged). */
