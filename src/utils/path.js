@@ -74,6 +74,20 @@ export async function validatePathReal(targetPath, rootDir) {
 }
 
 /**
+ * One form for an absolute path, to compare a path chokidar hands to an
+ * `ignored` matcher with one Node made. chokidar 4 gives those matchers
+ * forward slashes on Windows too (`C:/Users/a`), Node gives `C:\Users\a`;
+ * `resolve` turns both into the native form (on macOS / Linux it changes
+ * nothing for an absolute path). `pth` is `path` (`path.win32` in tests).
+ * @param {string} p - Absolute path, either separator
+ * @param {typeof path} [pth]
+ * @returns {string}
+ */
+export function samePathKey(p, pth = path) {
+  return pth.resolve(p);
+}
+
+/**
  * Convert absolute path to relative path with forward slashes
  * @param {string} fullPath - Absolute file path
  * @param {string} rootDir - Root directory

@@ -28,10 +28,31 @@ import { docStyleFor } from './api/docStyle.js';
 import { styleDependencies } from './styles/autoStyle.js';
 import { presetDirCandidates } from './styles/presetDirs.js';
 import { getFileType } from './utils/fileTypes.js';
-import { resolveWithinRoot } from './utils/path.js';
+import { resolveWithinRoot, samePathKey } from './utils/path.js';
 
 const exists = (p) => { try { fs.statSync(p); return true; } catch { return false; } };
-const isPresetFile = (p) => /\.css$/i.test(p) || path.basename(p) === 'styles.json';
+const isPresetFile = (p, pth = path) => /\.css$/i.test(p) || pth.basename(p) === 'styles.json';
+
+/**
+ * chokidar's `ignored` for this watcher: everything is ignored but the kept
+ * folders, the kept paths and the CSS / styles.json directly in a preset
+ * folder. chokidar 4 hands it forward slashes on Windows too, so both
+ * sides are compared by samePathKey. `pth` is `path` (`path.win32` /
+ * `path.posix` in tests).
+ * @param {{dirs: Iterable<string>, paths: Iterable<string>, presets: Iterable<string>}} keep
+ * @param {typeof path} [pth]
+ * @returns {(p: string) => boolean}
+ */
+export function styleWatchIgnored(keep, pth = path) {
+  const key = (p) => samePathKey(p, pth);
+  const dirs = new Set([...keep.dirs].map(key));
+  const paths = new Set([...keep.paths].map(key));
+  const presets = new Set([...keep.presets].map(key));
+  return (p) => {
+    const k = key(p);
+    return !(dirs.has(k) || paths.has(k) || (presets.has(pth.dirname(k)) && isPresetFile(k, pth)));
+  };
+}
 
 /**
  * @param {string} rootDir - the served folder
@@ -91,7 +112,7 @@ export function setupStyleWatcher(rootDir, wss, options = {}) {
       ignoreInitial: true,
       persistent: true,
       depth: 3,
-      ignored: (p) => !(keep.dirs.has(p) || keep.paths.has(p) || (keep.presets.has(path.dirname(p)) && isPresetFile(p))),
+      ignored: styleWatchIgnored(keep),
     });
     next.on('all', schedule);
     // anything written while the old watcher was being replaced
