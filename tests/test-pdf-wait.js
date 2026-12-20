@@ -142,6 +142,19 @@ describe('document PDF waits for slow images and fonts', () => {
     assert.ok(lazy < plain * 2, `with a lazy image ${Math.round(lazy)} ms, without ${Math.round(plain)} ms`);
   });
 
+  // The copy keeps a `loading` attribute, so CSS that selects on it still
+  // matches (a copy with the attribute removed dropped out of `img[loading]`).
+  it('a lazy image that the md styles by its loading attribute is still in the PDF', { timeout: PDF_TEST_TIMEOUT_MS }, async () => {
+    const { exportMarkdownPdf } = await import('../src/services/pdf.js');
+    await fs.writeFile(path.join(dir, 'attr.png'), makePng(53, 19));
+    const md = path.join(dir, 'attr.md');
+    await fs.writeFile(md, '<style>img:not([loading]) { display: none !important; }</style>\n\n<img loading="lazy" src="attr.png">\n');
+    const out = path.join(dir, 'attr.pdf');
+    await exportMarkdownPdf(md, out);
+    const sizes = pdfImageSizes(await fs.readFile(out));
+    assert.ok(sizes.includes('53x19'), `the image must be in the PDF at 53x19; got [${sizes.join(', ')}]`);
+  });
+
   // The font is named in the style's CSS, added after the page's load event.
   it('text set in a slow web font from the style\'s CSS is printed in that font', { timeout: PDF_TEST_TIMEOUT_MS }, async () => {
     const { exportMarkdownPdf } = await import('../src/services/pdf.js');

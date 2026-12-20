@@ -280,11 +280,11 @@ async function pageSettled() {
     const waits = [];
     for (let img of all('img')) {
       if (img.loading === 'lazy') {
-        // A copy without `loading`, not `img.loading = 'eager'`: an image
+        // An eager copy, not `img.loading = 'eager'` in place: an image
         // that started lazy made page.pdf about 2 s slower even once loaded
         // (seen on macOS).
         const eager = img.cloneNode(true);
-        eager.removeAttribute('loading');
+        eager.setAttribute('loading', 'eager'); // kept, so CSS that selects on the attribute still matches
         img.replaceWith(eager);
         img = eager;
       }
