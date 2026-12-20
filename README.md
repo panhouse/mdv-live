@@ -13,9 +13,8 @@
 
 Node.js 22.12 以上と npm です（`node -v` で確認できます。PDF 生成に使うパッケージが 22.12 以上を必要とします）。mdv のインストールは、次の一言を貼った AI が行います。
 
-**Windows でも使えます**（Windows 11 で、インストール・表示・PDF 出力・スライドの PDF 出力を確認しています）。知っておくことは2つです。
+**Windows でも使えます**（Windows 11 で、インストール・表示・PDF 出力・スライドの PDF 出力を確認しています）。知っておくことは1つです。
 
-- PDF を作成するときに、Windows の「アクセスを許可する」確認画面が出ることがあります。「キャンセル」で閉じて問題ありません（PDF はそのまま作成できます）。
 - PDF は、デスクトップ画面にサインインして操作しているときに作成できます。SSH 接続のセッションやバックグラウンドサービスからは、PDF 生成用のブラウザを起動できず失敗します。
 
 ### 2. Claude Code に一言貼る（最初の1回だけ）
@@ -167,13 +166,15 @@ mdv pdf 04_提案/提案.md                            # 決めたスタイル�
 
 Markdown は CLI（`mdv pdf`）か画面の PDF ボタン（`Cmd+P`）で PDF にできます。どちらも上のスタイルの決まりで同じ CSS を使います。
 
-> **依存パッケージは optional 扱い** — `@marp-team/marp-cli` (Marp 用) と `marked`・`puppeteer` (Plain Markdown 用) は `optionalDependencies`。デフォルト `npm install` でも入りますが、CI 等で `--omit=optional` 指定すると入りません。**PDF 機能を使うなら**:
+通常の md は、mdv が `marked` で HTML にし、`puppeteer` のブラウザ（Chrome）で印刷して PDF にします。印刷のあいだだけ、md のフォルダのファイルを `127.0.0.1`（この PC の中）だけに見せる小さなサーバーを立て、md のフォルダには何も書きません。Marp のスライドは `@marp-team/marp-cli` で PDF にします。
+
+> **PDF 用のパッケージは optional です** — `@marp-team/marp-cli`（Marp 用）と `marked`・`puppeteer`（通常の md 用）は `optionalDependencies` です。通常の `npm install` でインストールされますが、CI などで `--omit=optional` を指定するとインストールされません。**PDF 機能を使う場合**:
 > ```bash
-> npm install -g mdv-live  # 通常はこれで OK (optional も入る)
-> # CI などで --omit=optional する場合:
+> npm install -g mdv-live  # 通常はこれで十分です（optional もインストールされます）
+> # CI などで --omit=optional を指定する場合:
 > npm install -g mdv-live --include=optional
 > ```
-> 不在のまま PDF 生成すると、サーバーは 503 + 案内、CLI は exit 1 + `npm install --include=optional` 提案を返します（`-g` でインストールした mdv の場合は `npm install -g mdv-live --include=optional` で入れ直してください）。
+> パッケージがない状態で PDF を作成すると、サーバーは 503 と案内を、CLI は exit 1 と `npm install --include=optional` の案内を返します（`-g` でインストールした mdv の場合は `npm install -g mdv-live --include=optional` で入れ直してください）。
 
 ### `mdv convert`（CSS を毎回指定する変換）
 
