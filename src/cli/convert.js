@@ -67,7 +67,7 @@ Options:
   --pdf-options <file>  JSON file (a path, not JSON text) with Puppeteer PDF options; overrides the preset's pair
   --list-styles         List presets (with --json: machine-readable)
   --json                Print one JSON line {ok,input,output,style,pdfOptions,bytes,pages,fresh} on stdout
-                        (progress goes to stderr) — for scripts and AI agents
+                        (stderr stays empty on success; a failure says why there too) — for scripts and AI agents
   -h, --help            Show this help message
 
 Unknown options are an error (they used to be silently ignored).
@@ -469,21 +469,31 @@ function styleFailure(json, code, error, extra) {
 }
 
 /**
- * `--json`: human progress lines go to stderr, exactly one JSON line goes
- * to stdout — so a caller (script / AI agent) can parse stdout as-is and
- * never mistakes a stale PDF from an earlier run for this run's output
- * (`fresh` = the file was written by this run).
+ * `--json`: exactly one JSON line goes to stdout — so a caller (script / AI
+ * agent) can parse stdout as-is and never mistakes a stale PDF from an
+ * earlier run for this run's output (`fresh` = the file was written by this
+ * run). The human progress lines are held back: a failure prints them to
+ * stderr in order with its error; a success prints nothing there, because
+ * Windows PowerShell 5.1 takes any stderr line from mdv.cmd under `2>&1` as
+ * an error ($? False; a stop under $ErrorActionPreference='Stop').
  */
 async function runConvertJson(input, output, styleArg, pdfOptionsPath, deps = {}) {
   const report = {};
   const startedAt = Date.now();
   const origLog = console.log;
-  console.log = (...args) => console.error(...args);
+  const origError = console.error;
+  const held = []; // [isProgress, args] in the order they came
+  console.log = (...args) => { held.push([true, args]); };
+  console.error = (...args) => { held.push([false, args]); };
   let code;
   try {
     code = await convertToPdf(input, output, styleArg, pdfOptionsPath, { ...deps, report });
   } finally {
     console.log = origLog;
+    console.error = origError;
+    for (const [isProgress, args] of held) {
+      if (code !== 0 || !isProgress) console.error(...args);
+    }
   }
   const result = { ok: code === 0, ...report, ...(deps.extra || {}) };
   if (!result.ok) {

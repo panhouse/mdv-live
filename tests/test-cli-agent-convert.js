@@ -170,6 +170,36 @@ describe('--json result', () => {
     assert.strictEqual(result.fresh, false);
   });
 
+  // Windows PowerShell 5.1 calls a stderr line from mdv.cmd (or node) a
+  // NativeCommandError under `2>&1`: $? turns False, and with
+  // $ErrorActionPreference='Stop' the script stops — on a PDF that was made.
+  // So a success with --json says nothing on stderr; a failure keeps its
+  // progress lines there, before the error.
+  async function stderrOf(exportMarkdownPdf) {
+    const errs = [];
+    const origErr = console.error;
+    console.error = (...args) => errs.push(args.join(' '));
+    try {
+      const code = await runConvertJson(input, path.join(dir, 'quiet.pdf'), undefined, undefined, { write: () => {}, exportMarkdownPdf });
+      return { code, errs };
+    } finally {
+      console.error = origErr;
+    }
+  }
+
+  it('a success says nothing on stderr (progress lines are dropped)', async () => {
+    const { code, errs } = await stderrOf(async (_i, o) => { console.log('progress noise'); await fs.writeFile(o, '%PDF-1.4\n'); });
+    assert.strictEqual(code, 0);
+    assert.deepStrictEqual(errs, []);
+  });
+
+  it('a failure keeps its progress lines and the error on stderr', async () => {
+    const { code, errs } = await stderrOf(async () => { console.log('progress noise'); throw new Error('boom'); });
+    assert.strictEqual(code, 1);
+    assert.ok(errs.some((l) => l.includes('progress noise')), errs.join('\n'));
+    assert.ok(errs.some((l) => l.includes('boom')), errs.join('\n'));
+  });
+
   it('countPdfPages counts /Type /Page but not /Pages, and says null rather than guessing', async () => {
     const p = path.join(dir, 'pages.pdf');
     await fs.writeFile(p, '<</Type /Pages>> <</Type /Page>> <</Type/Page>>');
