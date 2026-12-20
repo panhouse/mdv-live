@@ -29,8 +29,8 @@ describe('cli — light commands do not load marp-core', () => {
     const file = path.join(dir, `trace-${args.join('_')}.txt`);
     fs.writeFileSync(file, '');
     const r = spawnSync(process.execPath, ['--import', hook, bin, ...args], {
-      // empty PATH: `-l` finds no lsof, so it lists nothing and asks no
-      // running server anything
+      // empty PATH: `-l` finds no lsof and asks the default ports'
+      // /api/info instead (src/cli/serverRegistry.js) — still no renderer
       env: { ...process.env, MDV_TRACE_FILE: file, PATH: dir },
       encoding: 'utf-8',
       timeout: 20000,

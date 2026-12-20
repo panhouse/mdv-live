@@ -41,7 +41,7 @@ src/
 │   ├── convert.js         #   `mdv convert` / `mdv pdf` (md/Marp → PDF, --json)
 │   ├── show.js            #   `mdv show <file> [--heading] [--style] [--open|--popout]` (shown only on the window's answer, --json)
 │   ├── resolveTarget.js   #   positional path arg → { rootDir, initialFile }
-│   ├── serverRegistry.js  #   `mdv -l` / `mdv -k` (lsof/ps/kill wrappers)
+│   ├── serverRegistry.js  #   `mdv -l` / `mdv -k` (lsof/ps/kill; else /api/info + /api/shutdown)
 │   └── errors.js          #   UsageError — throw, never process.exit()
 ├── config/
 │   └── constants.js       # SSOT: DEFAULT_PORT (8642), depth/size caps,

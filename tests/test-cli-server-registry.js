@@ -18,6 +18,7 @@ import path from 'node:path';
 import assert from 'node:assert';
 
 import { getMdvProcesses, killServers, listServers } from '../src/cli/serverRegistry.js';
+import { startTestServer } from './helpers/server.js';
 
 /** Sample `lsof -i -P -n` line for a listening mdv node process. */
 function lsofLine(pid, port) {
@@ -80,9 +81,18 @@ describe('cli/serverRegistry: getMdvProcesses', () => {
     assert.match(processes[0].command, /mdv/);
   });
 
-  it('returns an empty array when exec throws', async () => {
+  // Not [] (= "there is none"): lsof could not answer, so the caller asks
+  // the ports instead (see "lsof cannot be run" below).
+  it('returns null (not an empty list) when lsof cannot be run', async () => {
     const processes = await getMdvProcesses(() => {
-      throw new Error('lsof not found');
+      throw Object.assign(new Error('lsof: not found'), { status: 127 });
+    });
+    assert.strictEqual(processes, null);
+  });
+
+  it('treats lsof exiting 1 with nothing listed as no servers', async () => {
+    const processes = await getMdvProcesses(() => {
+      throw Object.assign(new Error('lsof exited 1'), { status: 1, stdout: '' });
     });
     assert.deepStrictEqual(processes, []);
   });
@@ -445,5 +455,107 @@ describe('cli/serverRegistry: the /api/info question does not follow redirects a
     const exec = (command) => (command.startsWith('lsof') ? lsofAt(7002, badPort) : 'node /opt/homebrew/bin/mdv');
     const procs = await getMdvProcesses(exec);
     assert.deepStrictEqual(procs.map((p) => p.port), [badPort]);
+  });
+});
+
+// Windows has no lsof/ps/kill: `mdv -l` answered "稼働中のMDVサーバーはありません"
+// (exit 0) while a server was running, because the failed command was read
+// as an empty list. On Windows, or when lsof cannot be run, the ports are
+// asked GET /api/info and a server is stopped by its own /api/shutdown.
+describe('cli/serverRegistry: lsof cannot be run (Windows, or no lsof)', () => {
+  const noLsof = () => { throw Object.assign(new Error('lsof: not found'), { status: 127 }); };
+  const neverExec = (command) => { throw new Error(`no OS command may run on win32: ${command}`); };
+
+  describe('-l', () => {
+    let ctx;
+    before(async () => { ctx = await startTestServer({ files: { 'a.md': '# a\n' } }); });
+    after(async () => { await ctx.stop(); });
+
+    for (const [name, exec, platform] of [['lsof fails', noLsof, 'darwin'], ['win32', neverExec, 'win32']]) {
+      it(`lists the server running in the asked range (${name})`, async () => {
+        let printed;
+        await withCapturedConsole(async (lines) => {
+          const code = await listServers(exec, undefined, { platform, startPort: ctx.port, span: 1 });
+          printed = lines.join('\n');
+          assert.strictEqual(code, 0);
+        });
+        assert.doesNotMatch(printed, /ありません/);
+        assert.match(printed, new RegExp(`^-\\s+${ctx.port}\\s`, 'm'), printed);
+      });
+    }
+
+    it('when nothing is found, says which ports were looked at instead of "there is none"', async () => {
+      let printed;
+      await withCapturedConsole(async (lines) => {
+        const code = await listServers(noLsof, undefined, { platform: 'darwin', startPort: ctx.port + 1, span: 1 });
+        printed = lines.join('\n');
+        assert.strictEqual(code, 0);
+      });
+      assert.doesNotMatch(printed, /ありません/);
+      assert.match(printed, new RegExp(`${ctx.port + 1}〜${ctx.port + 1}`));
+    });
+  });
+
+  describe('-k', () => {
+    let dir;
+    let child;
+    let port;
+
+    before(async () => {
+      dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-test-nolsof-'));
+      const serverUrl = new URL('../src/server.js', import.meta.url).href;
+      const script = `
+        import { createMdvServer } from ${JSON.stringify(serverUrl)};
+        const s = createMdvServer({ rootDir: process.argv[1], port: 0 });
+        s.server.once('listening', () => console.log('PORT=' + s.server.address().port));
+        await s.start();
+      `;
+      child = spawn(process.execPath, ['--input-type=module', '-e', script, dir], { stdio: ['ignore', 'pipe', 'inherit'] });
+      port = await new Promise((resolve, reject) => {
+        let out = '';
+        child.stdout.on('data', (d) => {
+          out += d;
+          const m = /PORT=(\d+)/.exec(out);
+          if (m) resolve(Number(m[1]));
+        });
+        child.once('exit', (code) => reject(new Error(`server exited ${code}`)));
+      });
+    });
+
+    after(async () => {
+      if (child && child.exitCode === null) child.kill();
+      await fs.rm(dir, { recursive: true, force: true });
+    });
+
+    it('-k <PID> is refused (no PID to check) without calling kill()', async () => {
+      let called = false;
+      await withCapturedConsole(async () => {
+        const code = await killServers(String(child.pid), false, {
+          exec: noLsof, platform: 'darwin', startPort: port, span: 1, kill: () => { called = true; },
+        });
+        assert.strictEqual(code, 1);
+      });
+      assert.strictEqual(called, false);
+      assert.strictEqual(child.exitCode, null);
+    });
+
+    it('-k -a stops the server with its /api/shutdown, not kill()', async () => {
+      let called = false;
+      const exited = new Promise((resolve) => child.once('exit', resolve));
+      let printed;
+      let code;
+      await withCapturedConsole(async (lines) => {
+        code = await killServers(null, true, {
+          exec: noLsof, platform: 'darwin', startPort: port, span: 1, kill: () => { called = true; },
+        });
+        printed = lines.join('\n');
+      });
+      assert.doesNotMatch(printed, /ありません/);
+      assert.strictEqual(code, 0, printed);
+      assert.strictEqual(called, false);
+      // bounded: a -k that did not stop it must fail here, not hang the file
+      const timeout = new Promise((resolve) => setTimeout(() => resolve('still running'), 10000).unref());
+      assert.strictEqual(await Promise.race([exited, timeout]), 0, printed);
+    });
   });
 });
