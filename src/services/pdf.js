@@ -244,10 +244,51 @@ export async function serveDocument(html, baseDir) {
   };
 }
 
+/* global document, getComputedStyle, Image */
 /**
- * Print the page the way md-to-pdf 5.2.5 did (generateOutput): open it,
- * add the stylesheets / inline CSS / script, wait for the network to be
- * idle, then print with the page's media type.
+ * Runs in the page: resolves once the fonts and every image the page shows
+ * have arrived — `<img>` (lazy ones made eager) and the `url(...)` images of
+ * CSS backgrounds, list markers, border images and `content`, on elements
+ * and their ::before / ::after. A failed image counts as arrived (it prints
+ * as the browser shows it). `@import`ed CSS is already in by then: the page
+ * load and addStyleTag wait for it.
+ */
+async function pageSettled() {
+  await document.fonts.ready;
+  const arrived = (img) => (img.complete ? null : new Promise((resolve) => {
+    img.addEventListener('load', resolve, { once: true });
+    img.addEventListener('error', resolve, { once: true });
+  }));
+  const waits = [];
+  for (const img of document.images) {
+    if (img.loading === 'lazy') img.loading = 'eager';
+    waits.push(arrived(img));
+  }
+  const urls = new Set();
+  const PROPS = ['backgroundImage', 'listStyleImage', 'borderImageSource', 'content', 'maskImage'];
+  for (const el of document.querySelectorAll('*')) {
+    for (const pseudo of [null, '::before', '::after']) {
+      const cs = getComputedStyle(el, pseudo);
+      for (const prop of PROPS) {
+        for (const m of String(cs[prop] || '').matchAll(/url\("((?:[^"\\]|\\.)*)"\)/g)) urls.add(m[1]);
+      }
+    }
+  }
+  for (const url of urls) {
+    const img = new Image();
+    img.src = url;
+    waits.push(arrived(img));
+  }
+  await Promise.all(waits);
+  await document.fonts.ready;
+}
+
+/**
+ * Print the page: open it (its load event), add the stylesheets / inline
+ * CSS in md-to-pdf 5.2.5's order, wait for fonts and images (pageSettled),
+ * run the script that shrinks wide code, wait again, then print with the
+ * page's media type. md-to-pdf waited for 500 ms of network quiet instead
+ * (`networkidle0`, about one second on every PDF).
  */
 async function printDocument(puppeteer, url, { stylesheets, css, pdfOptions, mediaType }) {
   let timer;
@@ -262,12 +303,10 @@ async function printDocument(puppeteer, url, { stylesheets, css, pdfOptions, med
       await page.addStyleTag({ path: stylesheet });
     }
     if (css) await page.addStyleTag({ content: css });
+    await page.evaluate(pageSettled);
     await page.addScriptTag({ path: FIT_WIDE_CODE_SCRIPT });
-    await Promise.all([
-      page.waitForNavigation({ waitUntil: 'networkidle0' }),
-      page.evaluate(() => globalThis.history.pushState(undefined, '', '#')),
-    ]);
     await page.emulateMediaType(mediaType);
+    await page.evaluate(pageSettled); // print styles may bring their own images and fonts
     return page.pdf(pdfOptions);
   };
   try {
