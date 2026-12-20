@@ -1,4 +1,4 @@
-/* global document, getComputedStyle */
+/* global document, Document, getComputedStyle */
 /*
  * Injected into the document PDF's page (0.6.21, dogfood 2026-12-14): a code
  * block wider than the page (a box-drawing tree) was clipped on the right of
@@ -13,11 +13,13 @@
  * Only `white-space: pre`/`nowrap` code — wrapping code is never cut.
  */
 (function fitWideCode() {
-  for (const code of document.querySelectorAll('pre > code')) {
+  // From Document.prototype: an `<img name="querySelectorAll">` replaces the
+  // name on `document` (HTML named access).
+  for (const code of Document.prototype.querySelectorAll.call(document, 'pre > code')) {
     const cs = getComputedStyle(code);
     if (cs.whiteSpace !== 'pre' && cs.whiteSpace !== 'nowrap') continue;
     const size = parseFloat(cs.fontSize);
-    const range = document.createRange();
+    const range = Document.prototype.createRange.call(document);
     range.selectNodeContents(code);
     const width = range.getBoundingClientRect().width
       + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);

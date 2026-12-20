@@ -247,7 +247,7 @@ export async function serveDocument(html, baseDir) {
   };
 }
 
-/* global document, getComputedStyle, Image */
+/* global document, Document, getComputedStyle, Image */
 /**
  * Runs in the page: resolves once the fonts and every image the page shows
  * have arrived — `<img>` (lazy ones made eager) and the `url(...)` images of
@@ -257,19 +257,23 @@ export async function serveDocument(html, baseDir) {
  * load and addStyleTag wait for it.
  */
 async function pageSettled() {
-  await document.fonts.ready;
+  // Not document.fonts / document.images / document.querySelectorAll: an
+  // `<img name="fonts">` (HTML named access) replaces that name on `document`.
+  const fonts = Object.getOwnPropertyDescriptor(Document.prototype, 'fonts').get.call(document);
+  const all = (selector) => Document.prototype.querySelectorAll.call(document, selector);
+  await fonts.ready;
   const arrived = (img) => (img.complete ? null : new Promise((resolve) => {
     img.addEventListener('load', resolve, { once: true });
     img.addEventListener('error', resolve, { once: true });
   }));
   const waits = [];
-  for (const img of document.images) {
+  for (const img of all('img')) {
     if (img.loading === 'lazy') img.loading = 'eager';
     waits.push(arrived(img));
   }
   const urls = new Set();
   const PROPS = ['backgroundImage', 'listStyleImage', 'borderImageSource', 'content', 'maskImage'];
-  for (const el of document.querySelectorAll('*')) {
+  for (const el of all('*')) {
     for (const pseudo of [null, '::before', '::after']) {
       const cs = getComputedStyle(el, pseudo);
       for (const prop of PROPS) {
@@ -283,7 +287,7 @@ async function pageSettled() {
     waits.push(arrived(img));
   }
   await Promise.all(waits);
-  await document.fonts.ready;
+  await fonts.ready;
 }
 
 /**
