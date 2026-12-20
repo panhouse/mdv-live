@@ -11,10 +11,23 @@ import { constants as fsConstants } from 'node:fs';
 import * as crypto from 'node:crypto';
 import * as path from 'node:path';
 import { mkError } from './errors.js';
+import { FILE_NAME_MAX_BYTES } from '../config/constants.js';
 
 const TMP_PREFIX = '.~mdvtmp.';
 const PART_PREFIX = '.~mdvpart.';
 const SWEEP_AGE_MS = 60 * 60 * 1000; // 1 hour
+
+/**
+ * `prefix + base`, with `base` cut (whole characters, from its end) only when
+ * the name would pass FILE_NAME_MAX_BYTES — an output name near the limit still
+ * gets a temporary name. The prefix stays whole (sweepStaleTemps looks at it).
+ */
+function tempName(prefix, base) {
+  if (Buffer.byteLength(prefix + base) <= FILE_NAME_MAX_BYTES) return prefix + base;
+  const chars = Array.from(base);
+  while (chars.length && Buffer.byteLength(prefix + chars.join('')) > FILE_NAME_MAX_BYTES) chars.pop();
+  return prefix + chars.join('');
+}
 
 function isWritable(stat) {
   // Owner-write or group-write (group/world write would already need elevated
@@ -41,7 +54,7 @@ export async function atomicWrite(fullPath, content, originalStat, { newFileMode
   const base = path.basename(fullPath);
   const tmpPath = path.join(
     dir,
-    `${TMP_PREFIX}${process.pid}.${crypto.randomBytes(6).toString('hex')}.${base}`
+    tempName(`${TMP_PREFIX}${process.pid}.${crypto.randomBytes(6).toString('hex')}.`, base)
   );
 
   let tmpHandle = null;
@@ -82,7 +95,7 @@ export async function atomicWrite(fullPath, content, originalStat, { newFileMode
       if (err.code !== 'EXDEV') throw err;
       const partPath = path.join(
         dir,
-        `${PART_PREFIX}${crypto.randomBytes(6).toString('hex')}.${base}`
+        tempName(`${PART_PREFIX}${crypto.randomBytes(6).toString('hex')}.`, base)
       );
       try {
         await fs.copyFile(tmpPath, partPath);

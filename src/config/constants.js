@@ -207,3 +207,6 @@ export const SHOW_START_POLL_MS = 25;
  * file (a NUL byte) from text before it lets a text save replace it.
  */
 export const BINARY_SNIFF_BYTES = 8192;
+
+/** Longest file name in bytes on common filesystems (atomicWrite cuts its temporary name to fit). */
+export const FILE_NAME_MAX_BYTES = 255;
