@@ -73,6 +73,27 @@ function makeRedPng(w, h) {
 
 const PDF_TEST_TIMEOUT_MS = 60000;
 
+/**
+ * Pixel sizes of the image XObjects in a PDF (`WxH` strings). A relative
+ * image that failed to load still leaves an image in the PDF (Chrome's small
+ * broken-image icon), so "has an image" is not enough — look for the
+ * source image's own size.
+ */
+function pdfImageSizes(buf) {
+  const text = buf.toString('latin1');
+  const sizes = [];
+  for (const m of text.matchAll(/\/Subtype\s*\/Image/g)) {
+    // the object's dictionary: from its " obj" to its "stream"
+    const start = text.lastIndexOf(' obj', m.index);
+    const end = text.indexOf('stream', m.index);
+    const dict = text.slice(start, end === -1 ? undefined : end);
+    const w = /\/Width\s+(\d+)/.exec(dict);
+    const h = /\/Height\s+(\d+)/.exec(dict);
+    if (w && h) sizes.push(`${w[1]}x${h[1]}`);
+  }
+  return sizes;
+}
+
 const PLAIN_MD = `# Plain Markdown Test
 
 Hello, world.
@@ -276,8 +297,8 @@ describe('PDF Export API', () => {
       // 既存ファイル列挙 (cleanup 確認用)
       const before = (await fs.readdir(sourceDir)).sort();
 
-      // 有効な 100x100 RGB PNG を生成 (Chrome が embed 拒否しないサイズ)
-      const pngBytes = makeRedPng(100, 100);
+      // 有効な 300x120 RGB PNG を生成 (壊れた絵の寸法と取り違えない大きさ)
+      const pngBytes = makeRedPng(300, 120);
       const imgRel = 'images/logo.png';
       await fs.mkdir(path.join(sourceDir, 'images'));
       await fs.writeFile(path.join(sourceDir, imgRel), pngBytes);
@@ -290,11 +311,12 @@ describe('PDF Export API', () => {
       const buf = await fs.readFile(outPath);
       assert.strictEqual(buf.slice(0, 4).toString(), '%PDF');
 
-      // PDF 内の image XObject 数で asset embed を確認
-      // (Chrome が PNG を再エンコードするので生 PNG bytes は残らない。
-      //  asset が解決失敗していれば /Subtype /Image マーカーが 0 になる)
-      assert.ok(buf.includes(Buffer.from('/Subtype /Image')),
-        'PDF should embed the relative PNG asset (/Subtype /Image marker)');
+      // 元の PNG の寸法の image XObject が PDF に在る事で確認
+      // (読めなかった時も Chrome の壊れた絵が image として入るので、
+      //  /Subtype /Image の有無だけでは緑のままになる)
+      const sizes = pdfImageSizes(buf);
+      assert.ok(sizes.includes('300x120'),
+        `PDF should embed the relative PNG at its own size 300x120; got [${sizes.join(', ')}]`);
 
       // cleanup 確認: 隠し md / 隠し pdf が source dir に残っていないこと
       const after = (await fs.readdir(sourceDir)).sort();
@@ -304,6 +326,39 @@ describe('PDF Export API', () => {
       await fs.unlink(outPath).catch(() => {});
     } finally {
       await fs.rm(sourceDir, { recursive: true, force: true });
+    }
+  });
+
+  // Regression: md-to-pdf builds the page URL as relative(basedir, input)
+  // and its default basedir is the child's cwd (the real path). When the md
+  // is reached through a symlinked folder the two disagreed, relative images
+  // 404'd and the PDF still came out (ok:true) with broken-image icons.
+  it('exportMarkdownPdf keeps relative images when the folder is reached through a symlink', { timeout: PDF_TEST_TIMEOUT_MS }, async (t) => {
+    const { exportMarkdownPdf } = await import('../src/services/pdf.js');
+    const realDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-link-real-'));
+    const linkDir = `${realDir}-link`;
+    try {
+      try {
+        await fs.symlink(realDir, linkDir, 'dir');
+      } catch (err) {
+        if (err.code === 'EPERM' || err.code === 'EACCES') {
+          t.skip(`cannot create a directory symlink here (${err.code}); the symlinked-folder case is not checked`);
+          return;
+        }
+        throw err;
+      }
+      await fs.writeFile(path.join(realDir, 'pic.png'), makeRedPng(300, 120));
+      await fs.writeFile(path.join(realDir, 'doc.md'), '# Hi\n\n![alt](./pic.png)\n');
+      const outPath = path.join(realDir, 'out.pdf');
+
+      await exportMarkdownPdf(path.join(linkDir, 'doc.md'), outPath);
+
+      const sizes = pdfImageSizes(await fs.readFile(outPath));
+      assert.ok(sizes.includes('300x120'),
+        `the relative PNG must load through the symlinked folder; got [${sizes.join(', ')}]`);
+    } finally {
+      await fs.unlink(linkDir).catch(() => {});
+      await fs.rm(realDir, { recursive: true, force: true });
     }
   });
 

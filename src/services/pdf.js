@@ -120,7 +120,9 @@ function runPdfTool(bin, args, { cwd } = {}) {
  *  - 同時に、`![logo](images/logo.png)` のような **相対 asset 参照** を解決
  *    するためには md-to-pdf を **source dir で実行** する必要がある
  *    (`--basedir` を別dir にすると md-to-pdf が input path から URL を逆算
- *    して basedir 外と判定し asset がロードされない、codex round 2 P2)
+ *    して basedir 外と判定し asset がロードされない、codex round 2 P2。
+ *    `--basedir` は隠し md と同じ文字列の source dir を渡す＝symlink 経由の
+ *    道筋でも、cwd の実体パスとずれて asset が 404 にならない)
  *
  * 解決:
  *  - source dir 内に **隠し一意名 (`.mdv-pdf-tmp.<stamp>.md`)** で copy 配置
@@ -166,7 +168,11 @@ export async function exportMarkdownPdf(inputPath, outputPath, options = {}) {
     // are carried over (pdfInput) — 0.6.20 had dropped them with the rest.
     await fs.writeFile(tempSourcePath, pdfInput(await fs.readFile(inputPath, 'utf-8'), FIT_WIDE_CODE_SCRIPT));
 
-    const args = [tempSourcePath, '--pdf-options', JSON.stringify(pdfOptions)];
+    // --basedir: md-to-pdf builds the page URL as relative(basedir, input).
+    // Its default basedir is the child's process.cwd(), which is the real
+    // path; when sourceDir reaches the file through a symlink the two
+    // disagree and relative images 404. Same string as tempSourcePath's dir.
+    const args = [tempSourcePath, '--basedir', sourceDir, '--pdf-options', JSON.stringify(pdfOptions)];
 
     // CLI 経路: styleConfig (resolveStyle 済み) を優先
     if (styleConfig) {
