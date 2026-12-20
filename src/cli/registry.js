@@ -54,6 +54,7 @@ MDV - Markdown Viewer: show Markdown with a style, make a PDF of it, browse a fi
 
 For scripts / AI agents (one line out, --json for a JSON line):
        AI agents: read this guide first → ${fileURLToPath(new URL('../../docs/agent.md', import.meta.url))}
+       Same guide, ASCII-only line: ${fileURLToPath(new URL('../../docs/agent.md', import.meta.url))}
 
 Usage: mdv show <file.md> [--heading <text>] [--style <name>] [--open|--popout] [--json]
                                                      Show the file (see mdv show -h)

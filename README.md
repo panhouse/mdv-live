@@ -35,7 +35,7 @@ name: mdv
 description: Markdown を相手に見せる（mdv show）・PDF にする（mdv pdf）・スタイルを決める（mdv style）。「md を見せて」「PDF にして」「提案書の体裁で」「この節だけ出して」で起動。
 ---
 
-mdv を使う前に毎回 `mdv --help` を打ち、出力の「AI agents: read this guide first →」の後ろから行末までを手順書のパス（空白を含むことがある）として Read し、その手順に従う。
+mdv を使う前に毎回 `mdv --help` を打ち、出力の「AI agents: read this guide first →」の後ろから行末までを手順書のパス（空白を含むことがある）として Read し、その手順に従う（その行が化けている時は、次の行の「Same guide, ASCII-only line:」の後ろから行末までを使う）。
 `mdv` が無い、または `mdv --help` にその行が無い（版が古い）時は `npm install -g mdv-live@latest` で入れ直す。
 ```
 ````

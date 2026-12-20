@@ -43,6 +43,25 @@ test('--help leads agents to the bundled guide even outside the package director
   assert.ok(fs.statSync(guide).isFile());
 });
 
+// PowerShell 5.1 (code page 932) reads the arrow's three UTF-8 bytes as
+// two broken characters that swallow the space after them, so the arrow
+// line's path comes out as "ↁEC:\\Users\\…". The line after it says the
+// same path with only ASCII before it. The arrow line itself stays as it
+// is: installed skills read what follows "AI agents: read this guide first →".
+test('--help: an ASCII-only line follows the arrow line, and survives a CP932 reading (the path itself compared only when it is ASCII)', () => {
+  const help = execFileSync(process.execPath, [bin, '--help'], { cwd: os.tmpdir(), encoding: 'utf8' });
+  const lines = help.split('\n');
+  const arrow = lines.findIndex((line) => line.trim() === 'AI agents: read this guide first → ' + guide);
+  assert.ok(arrow >= 0, 'the arrow line is unchanged');
+  const ascii = lines[arrow + 1];
+  assert.ok(ascii.endsWith(' ' + guide), `the next line ends with the same path: ${ascii}`);
+  const prefix = ascii.slice(0, ascii.length - guide.length);
+  assert.match(prefix, /^[\x20-\x7e]+$/, 'everything before the path is ASCII');
+  const cp932 = new TextDecoder('shift_jis').decode(Buffer.from(ascii, 'utf8'));
+  assert.ok(cp932.startsWith(prefix), `the CP932 reading keeps the text before the path: ${cp932}`);
+  if (/^[\x20-\x7e]+$/.test(guide)) assert.equal(cp932, ascii);
+});
+
 test('the agent guide covers CSS edits, precedence and screen/PDF differences together', () => {
   const lines = fs.readFileSync(guide, 'utf8').split('\n');
   const start = lines.findIndex((line) => line.includes('<style>') && line.includes('styles new'));
