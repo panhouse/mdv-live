@@ -4,8 +4,8 @@
  * Where `lsof` runs (macOS / Linux) servers are found with `lsof`/`ps` and
  * stopped with `kill`, as before. On Windows, or when `lsof` cannot be run,
  * the OS commands are not used: the ports DEFAULT_PORT .. +SHOW_PORT_SPAN
- * are asked GET /api/info (`discoverServers`, src/cli/show.js) and a server
- * is stopped with its own POST /api/shutdown. A server started with `-p`
+ * are asked GET /api/info (`discoverServers`, src/cli/show.js; the PID is
+ * its `pid`) and a server is stopped with its own POST /api/shutdown. A server started with `-p`
  * outside that range is not seen that way, so "none found" there names the
  * range instead of saying there is none.
  *
@@ -148,10 +148,11 @@ export async function getMdvProcesses(exec = execSync, getInfo = fetchInfo) {
 /**
  * Where mdv servers are looked for: `{ processes }` from lsof/ps, or — on
  * Windows or when lsof cannot be run — `{ servers, startPort, endPort }`
- * from asking the ports (no PID there).
+ * from asking the ports (`pid` as /api/info says it; null from an older
+ * server that does not say it).
  *
  * @param {object} opts
- * @returns {Promise<{processes: MdvProcessInfo[]}|{servers: {port: number, root: string}[], startPort: number, endPort: number}>}
+ * @returns {Promise<{processes: MdvProcessInfo[]}|{servers: {port: number, root: string, pid: number|null}[], startPort: number, endPort: number}>}
  */
 async function findServers({ exec, getInfo, platform, startPort, span }) {
   if (platform !== 'win32') {
@@ -228,15 +229,17 @@ export async function listServers(exec = execSync, getInfo = fetchInfo, { platfo
       console.log(noneInRange(found));
       return 0;
     }
-    console.log(`稼働中のMDVサーバー: ${found.servers.length}件（ポート ${found.startPort}〜${found.endPort} を調べた結果・PID は分かりません）`);
+    // an older server does not say its pid in /api/info
+    const unknownPid = found.servers.some((s) => s.pid === null);
+    console.log(`稼働中のMDVサーバー: ${found.servers.length}件（ポート ${found.startPort}〜${found.endPort} を調べた結果${unknownPid ? '・「-」は PID が分かりません' : ''}）`);
     console.log('-'.repeat(60));
     console.log(`${'PID'.padEnd(8)} ${'Port'.padEnd(8)} Folder`);
     console.log('-'.repeat(60));
     for (const s of found.servers) {
-      console.log(`${'-'.padEnd(8)} ${String(s.port).padEnd(8)} ${s.root}`);
+      console.log(`${String(s.pid ?? '-').padEnd(8)} ${String(s.port).padEnd(8)} ${s.root}`);
     }
     console.log('-'.repeat(60));
-    console.log('\n停止: mdv -k -a (全停止)');
+    console.log('\n停止: mdv -k -a (全停止) / mdv -k <PID> (個別停止)');
     return 0;
   }
 
@@ -287,7 +290,22 @@ export async function killServers(target, killAll, {
     const pid = Number(target);
     const found = await findServers({ exec, getInfo, platform, startPort, span });
     if (found.servers) {
-      console.log(`PID ${pid} を確かめられないため停止しません（この環境では PID が分かりません。mdv -k -a で、ポート ${found.startPort}〜${found.endPort} のサーバーを止められます）`);
+      // Only a server that answered /api/info with this pid — never an arbitrary PID.
+      const server = found.servers.find((s) => s.pid === pid);
+      if (server) {
+        const why = await shutdownServer(server, getInfo);
+        if (why === null) {
+          console.log(`PID ${pid} (port ${server.port}) を停止しました`);
+          return 0;
+        }
+        console.log(`PID ${pid} の停止に失敗しました: ${why}`);
+        return 1;
+      }
+      if (found.servers.length > 0 && found.servers.every((s) => s.pid === null)) {
+        console.log(`PID ${pid} を確かめられないため停止しません（見つかったサーバーは PID を答えない古い版です。mdv -k -a で、ポート ${found.startPort}〜${found.endPort} のサーバーを止められます）`);
+        return 1;
+      }
+      console.log(`PID ${pid} はMDVサーバーではないため停止しません（mdv -l で稼働中のサーバーを確認できます）`);
       return 1;
     }
     // Only stop processes that `mdv -l` would list — never an arbitrary PID.

@@ -57,6 +57,8 @@ describe('MDV Server', () => {
       const data = await response.json();
       assert.ok(data.rootPath);
       assert.strictEqual(data.version, PKG_VERSION);
+      // `mdv -l` / `mdv -k <PID>` without lsof (Windows) read the PID here
+      assert.strictEqual(data.pid, process.pid);
     });
 
     it('GET /api/tree should return file tree', async () => {

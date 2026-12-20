@@ -480,7 +480,8 @@ describe('cli/serverRegistry: lsof cannot be run (Windows, or no lsof)', () => {
           assert.strictEqual(code, 0);
         });
         assert.doesNotMatch(printed, /ありません/);
-        assert.match(printed, new RegExp(`^-\\s+${ctx.port}\\s`, 'm'), printed);
+        // the test server runs in this process: /api/info answers this pid
+        assert.match(printed, new RegExp(`^${process.pid}\\s+${ctx.port}\\s`, 'm'), printed);
       });
     }
 
@@ -496,66 +497,134 @@ describe('cli/serverRegistry: lsof cannot be run (Windows, or no lsof)', () => {
     });
   });
 
-  describe('-k', () => {
-    let dir;
-    let child;
-    let port;
-
-    before(async () => {
-      dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-test-nolsof-'));
-      const serverUrl = new URL('../src/server.js', import.meta.url).href;
-      const script = `
-        import { createMdvServer } from ${JSON.stringify(serverUrl)};
-        const s = createMdvServer({ rootDir: process.argv[1], port: 0 });
-        s.server.once('listening', () => console.log('PORT=' + s.server.address().port));
-        await s.start();
-      `;
-      child = spawn(process.execPath, ['--input-type=module', '-e', script, dir], { stdio: ['ignore', 'pipe', 'inherit'] });
-      port = await new Promise((resolve, reject) => {
-        let out = '';
-        child.stdout.on('data', (d) => {
-          out += d;
-          const m = /PORT=(\d+)/.exec(out);
-          if (m) resolve(Number(m[1]));
-        });
-        child.once('exit', (code) => reject(new Error(`server exited ${code}`)));
+  /** A real mdv server in a child process (its /api/shutdown exits the child, not this test). */
+  async function spawnServer() {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mdv-test-nolsof-'));
+    const serverUrl = new URL('../src/server.js', import.meta.url).href;
+    const script = `
+      import { createMdvServer } from ${JSON.stringify(serverUrl)};
+      const s = createMdvServer({ rootDir: process.argv[1], port: 0 });
+      s.server.once('listening', () => console.log('PORT=' + s.server.address().port));
+      await s.start();
+    `;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script, dir], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    const port = await new Promise((resolve, reject) => {
+      let out = '';
+      child.stdout.on('data', (d) => {
+        out += d;
+        const m = /PORT=(\d+)/.exec(out);
+        if (m) resolve(Number(m[1]));
       });
+      child.once('exit', (code) => reject(new Error(`server exited ${code}`)));
     });
-
-    after(async () => {
-      if (child && child.exitCode === null) child.kill();
+    const stop = async () => {
+      if (child.exitCode === null) child.kill();
       await fs.rm(dir, { recursive: true, force: true });
+    };
+    return { child, port, exited, stop };
+  }
+
+  /** The child's exit code, or 'still running' after 10 s (a -k that did not stop it fails, never hangs). */
+  function exitOf(srv) {
+    const timeout = new Promise((resolve) => setTimeout(() => resolve('still running'), 10000).unref());
+    return Promise.race([srv.exited, timeout]);
+  }
+
+  async function kill(target, killAll, deps) {
+    let printed;
+    let code;
+    await withCapturedConsole(async (lines) => {
+      code = await killServers(target, killAll, deps);
+      printed = lines.join('\n');
+    });
+    return { code, printed };
+  }
+
+  describe('-l / -k <PID> with the PID from /api/info', () => {
+    let srv;
+    before(async () => { srv = await spawnServer(); });
+    after(async () => { await srv.stop(); });
+
+    it('-l shows the server\'s PID (win32)', async () => {
+      let printed;
+      await withCapturedConsole(async (lines) => {
+        await listServers(neverExec, undefined, { platform: 'win32', startPort: srv.port, span: 1 });
+        printed = lines.join('\n');
+      });
+      assert.match(printed, new RegExp(`^${srv.child.pid}\\s+${srv.port}\\s`, 'm'), printed);
+      assert.doesNotMatch(printed, /分かりません/);
     });
 
-    it('-k <PID> is refused (no PID to check) without calling kill()', async () => {
+    it('-k <a PID no found server has> is refused without stopping anything (win32)', async () => {
       let called = false;
-      await withCapturedConsole(async () => {
-        const code = await killServers(String(child.pid), false, {
-          exec: noLsof, platform: 'darwin', startPort: port, span: 1, kill: () => { called = true; },
-        });
-        assert.strictEqual(code, 1);
+      const { code, printed } = await kill(String(srv.child.pid + 100000), false, {
+        exec: neverExec, platform: 'win32', startPort: srv.port, span: 1, kill: () => { called = true; },
       });
+      assert.strictEqual(code, 1);
+      assert.match(printed, /MDVサーバーではない/);
       assert.strictEqual(called, false);
-      assert.strictEqual(child.exitCode, null);
+      assert.strictEqual(srv.child.exitCode, null);
     });
+
+    it('-k <its PID> stops it with its /api/shutdown, not kill() (win32)', async () => {
+      let called = false;
+      const { code, printed } = await kill(String(srv.child.pid), false, {
+        exec: neverExec, platform: 'win32', startPort: srv.port, span: 1, kill: () => { called = true; },
+      });
+      assert.strictEqual(code, 0, printed);
+      assert.strictEqual(called, false);
+      assert.strictEqual(await exitOf(srv), 0, printed);
+    });
+  });
+
+  describe('-k -a', () => {
+    let srv;
+    before(async () => { srv = await spawnServer(); });
+    after(async () => { await srv.stop(); });
 
     it('-k -a stops the server with its /api/shutdown, not kill()', async () => {
       let called = false;
-      const exited = new Promise((resolve) => child.once('exit', resolve));
-      let printed;
-      let code;
-      await withCapturedConsole(async (lines) => {
-        code = await killServers(null, true, {
-          exec: noLsof, platform: 'darwin', startPort: port, span: 1, kill: () => { called = true; },
-        });
-        printed = lines.join('\n');
+      const { code, printed } = await kill(null, true, {
+        exec: noLsof, platform: 'darwin', startPort: srv.port, span: 1, kill: () => { called = true; },
       });
       assert.doesNotMatch(printed, /ありません/);
       assert.strictEqual(code, 0, printed);
       assert.strictEqual(called, false);
-      // bounded: a -k that did not stop it must fail here, not hang the file
-      const timeout = new Promise((resolve) => setTimeout(() => resolve('still running'), 10000).unref());
-      assert.strictEqual(await Promise.race([exited, timeout]), 0, printed);
+      assert.strictEqual(await exitOf(srv), 0, printed);
+    });
+  });
+
+  // An older server answers /api/info without its pid.
+  describe('a server that does not say its PID', () => {
+    let old;
+    let oldPort;
+    before(async () => {
+      old = http.createServer((req, res) => {
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ rootPath: os.tmpdir(), version: '0.8.3', serverId: 'old', features: [] }));
+      });
+      await new Promise((resolve) => old.listen(0, '127.0.0.1', resolve));
+      oldPort = old.address().port;
+    });
+    after(async () => { await new Promise((r) => old.close(r)); });
+
+    it('-l shows "-" for it and says the PID is unknown', async () => {
+      let printed;
+      await withCapturedConsole(async (lines) => {
+        await listServers(neverExec, undefined, { platform: 'win32', startPort: oldPort, span: 1 });
+        printed = lines.join('\n');
+      });
+      assert.match(printed, new RegExp(`^-\\s+${oldPort}\\s`, 'm'), printed);
+      assert.match(printed, /PID が分かりません/);
+    });
+
+    it('-k <PID> is refused as "cannot check" when only such servers are found', async () => {
+      const { code, printed } = await kill('12345', false, {
+        exec: neverExec, platform: 'win32', startPort: oldPort, span: 1, kill: () => { throw new Error('kill() must not be called'); },
+      });
+      assert.strictEqual(code, 1);
+      assert.match(printed, /確かめられない/);
     });
   });
 });

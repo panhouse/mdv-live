@@ -174,7 +174,7 @@ async function fetchJson(url, init = {}, timeoutMs = PROBE_TIMEOUT_MS) {
   }
 }
 
-/** Running mdv servers on the probed span: [{port, root, version, features}]. */
+/** Running mdv servers on the probed span: [{port, root, version, features, styleDirs, serverId, pid}] (pid null from a server before it answered one). */
 export async function discoverServers({ startPort = DEFAULT_PORT, span = SHOW_PORT_SPAN, fetcher = fetchJson } = {}) {
   const ports = Array.from({ length: span }, (_, i) => startPort + i);
   const found = await Promise.all(ports.map(async (port) => {
@@ -184,7 +184,8 @@ export async function discoverServers({ startPort = DEFAULT_PORT, span = SHOW_PO
         const features = Array.isArray(body.features) ? body.features : [];
         const styleDirs = Array.isArray(body.styleDirs) ? body.styleDirs : null;
         const serverId = typeof body.serverId === 'string' ? body.serverId : null;
-        return { port, root: realpathOrResolve(body.rootPath), version: body.version, features, styleDirs, serverId };
+        const pid = Number.isInteger(body.pid) ? body.pid : null;
+        return { port, root: realpathOrResolve(body.rootPath), version: body.version, features, styleDirs, serverId, pid };
       }
     } catch {
       // closed port / not mdv

@@ -69,6 +69,9 @@ function setupApiRoutes(app, options) {
       styleDirs: presetDirs(),
       // 0.6.33: which folder this server is (the windows' guard, src/websocket.js)
       serverId: app.locals.serverId,
+      // which process this is — `mdv -l` / `mdv -k <PID>` where there is no
+      // lsof/ps (Windows) find the PID here (src/cli/serverRegistry.js)
+      pid: process.pid,
       // 0.6.43: the file watcher's first scan is done (a write before it is
       // never reported) — `mdv show` waits for this on a server it started
       watching: app.locals.watching === true,
